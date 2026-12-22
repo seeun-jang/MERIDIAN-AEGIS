@@ -53,6 +53,10 @@ flowchart LR
 
 **Proposed stack, subject to design review:** FastAPI, PostgreSQL, SQLAlchemy, Docker, React, and a policy engine. Keep the architecture modular and introduce additional infrastructure only where justified. The development focus is approximately 70% backend, database, security, and infrastructure; 30% frontend and UX.
 
+### Database design proposal
+
+The [database design](docs/architecture/database-design.md) defines a PostgreSQL persistence candidate with four core relations, explicit integrity and session boundaries, atomic ingestion, and a planned integration-test matrix. See the [editable ERD](docs/architecture/database-erd.drawio), [PNG preview](docs/architecture/database-erd.png), and [ADR 0001](docs/adr/0001-provenance-persistence.md). This is a design proposal; no database schema or persistence adapter has been applied.
+
 ## Quick start
 
 Requirements: Python 3.12 and Git. No third-party Python packages or paid LLM service are required for the current prototype.

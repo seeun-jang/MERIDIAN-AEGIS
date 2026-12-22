@@ -1,0 +1,53 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="aegis-db" name="Core persistence ERD">
+    <mxGraphModel dx="1300" dy="910" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1300" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="heading" value="MERIDIAN-AEGIS  |  Core persistence ERD" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=26;fontStyle=1;fontColor=#1d345a;spacing=3;" vertex="1" parent="1">
+          <mxGeometry x="60" y="25" width="1180" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subheading" value="Proposed design · PostgreSQL candidate · Four core tables · 2026-12-22" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=15;fontStyle=0;fontColor=#374151;spacing=3;" vertex="1" parent="1">
+          <mxGeometry x="60" y="70" width="1180" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="agents" value="&lt;div style=&quot;font-family:Helvetica;&quot;&gt;&lt;div style=&quot;font-size:18px;font-weight:bold;color:#1d345a;&quot;&gt;agents&lt;/div&gt;&lt;div style=&quot;font-size:12px;color:#52677f;margin-bottom:10px;&quot;&gt;Registered owning agents&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK  agent_id      UUID&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;UK  agent_key     VARCHAR(128)&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;    created_at    TIMESTAMPTZ&lt;/div&gt;&lt;div style=&quot;border-top:1px solid #a6b6cc;margin-top:10px;padding-top:6px;font-size:12px;color:#1d345a;&quot;&gt;PK agent_id; UNIQUE agent_key&lt;/div&gt;&lt;/div&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=14;fillColor=#edf4ff;strokeColor=#8198b5;strokeWidth=1.5;fontColor=#1f2937;fontSize=14;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="70" y="125" width="370" height="210" as="geometry" />
+        </mxCell>
+        <mxCell id="sessions" value="&lt;div style=&quot;font-family:Helvetica;&quot;&gt;&lt;div style=&quot;font-size:18px;font-weight:bold;color:#1d345a;&quot;&gt;sessions&lt;/div&gt;&lt;div style=&quot;font-size:12px;color:#52677f;margin-bottom:10px;&quot;&gt;One scope for one execution graph&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK  session_id    UUID&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;FK  agent_id      UUID&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;    created_at    TIMESTAMPTZ&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;    closed_at     TIMESTAMPTZ?&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;    next_ordinal  BIGINT&lt;/div&gt;&lt;div style=&quot;border-top:1px solid #a6b6cc;margin-top:10px;padding-top:6px;font-size:12px;color:#1d345a;&quot;&gt;Owner fixed; counter starts at 1&lt;/div&gt;&lt;/div&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=14;fillColor=#edf4ff;strokeColor=#8198b5;strokeWidth=1.5;fontColor=#1f2937;fontSize=14;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="810" y="125" width="420" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="events" value="&lt;div style=&quot;font-family:Helvetica;&quot;&gt;&lt;div style=&quot;font-size:18px;font-weight:bold;color:#1d345a;&quot;&gt;events&lt;/div&gt;&lt;div style=&quot;font-size:12px;color:#52677f;margin-bottom:10px;&quot;&gt;Immutable event metadata&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK/FK session_id  UUID&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK    event_id    VARCHAR(128)&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;      ordinal     BIGINT&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;      event_kind  VARCHAR(6)&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;      recorded_at TIMESTAMPTZ&lt;/div&gt;&lt;div style=&quot;border-top:1px solid #a6b6cc;margin-top:10px;padding-top:6px;font-size:12px;color:#1d345a;&quot;&gt;PK (session_id, event_id); UNIQUE (session_id, ordinal) and (session_id, event_id, ordinal)&lt;/div&gt;&lt;/div&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=14;fillColor=#eef9f6;strokeColor=#8198b5;strokeWidth=1.5;fontColor=#1f2937;fontSize=14;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="810" y="445" width="420" height="280" as="geometry" />
+        </mxCell>
+        <mxCell id="event_dependencies" value="&lt;div style=&quot;font-family:Helvetica;&quot;&gt;&lt;div style=&quot;font-size:18px;font-weight:bold;color:#1d345a;&quot;&gt;event_dependencies&lt;/div&gt;&lt;div style=&quot;font-size:12px;color:#52677f;margin-bottom:10px;&quot;&gt;Child-to-parent edges, same session&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK/FK session_id      UUID&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK/FK child_event_id  VARCHAR(128)&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;PK/FK parent_event_id VARCHAR(128)&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;FK    child_ordinal   BIGINT&lt;/div&gt;&lt;div style=&quot;font-family:Consolas,monospace;font-size:13px;line-height:1.8;&quot;&gt;FK    parent_ordinal  BIGINT&lt;/div&gt;&lt;div style=&quot;border-top:1px solid #a6b6cc;margin-top:10px;padding-top:6px;font-size:12px;color:#1d345a;&quot;&gt;PK (session_id, child_event_id, parent_event_id); parent_ordinal &amp;lt; child_ordinal&lt;/div&gt;&lt;/div&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=14;fillColor=#eef9f6;strokeColor=#8198b5;strokeWidth=1.5;fontColor=#1f2937;fontSize=14;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="70" y="445" width="450" height="280" as="geometry" />
+        </mxCell>
+        <mxCell id="agent_sessions" value="1 owns 0..*" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38567d;strokeWidth=1.5;fontSize=12;fontColor=#1f2937;labelBackgroundColor=#ffffff;endArrow=none;startArrow=none;exitX=1;exitY=0.52;exitDx=0;exitDy=0;entryX=0;entryY=0.44;entryDx=0;entryDy=0;" edge="1" parent="1" source="agents" target="sessions">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="session_events" value="1 contains 0..*" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38567d;strokeWidth=1.5;fontSize=12;fontColor=#1f2937;labelBackgroundColor=#ffffff;endArrow=none;startArrow=none;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="sessions" target="events">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="child_endpoint" value="1 child endpoint : 0..* edges" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38567d;strokeWidth=1.5;fontSize=12;fontColor=#1f2937;labelBackgroundColor=#ffffff;endArrow=none;startArrow=none;exitX=0;exitY=0.3;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="events" target="event_dependencies">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="parent_endpoint" value="1 parent endpoint : 0..* edges" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#38567d;strokeWidth=1.5;fontSize=12;fontColor=#1f2937;labelBackgroundColor=#ffffff;endArrow=none;startArrow=none;exitX=0;exitY=0.67;exitDx=0;exitDy=0;entryX=1;entryY=0.67;entryDx=0;entryDy=0;" edge="1" parent="1" source="events" target="event_dependencies">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="PK = primary key · FK = foreign key · UK = unique key · ? = nullable. Other columns are NOT NULL." style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=14;fontStyle=0;fontColor=#374151;spacing=3;" vertex="1" parent="1">
+          <mxGeometry x="70" y="755" width="1160" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="ruleA" value="Both endpoint FKs reference (session_id, event_id, ordinal) on events; the shared session_id prevents cross-session links." style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=14;fontStyle=0;fontColor=#374151;spacing=3;" vertex="1" parent="1">
+          <mxGeometry x="70" y="790" width="1160" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="ruleB" value="Source: 0 parents. Derived: ≥1 parent. Validate the complete edge set in the restricted append transaction." style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=14;fontStyle=0;fontColor=#374151;spacing=3;" vertex="1" parent="1">
+          <mxGeometry x="70" y="825" width="1160" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="ruleC" value="Strict parent ordinal &lt; child ordinal with immutable events prevents cycles. No raw payload fields. Design only." style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=14;fontStyle=1;fontColor=#1d345a;spacing=3;" vertex="1" parent="1">
+          <mxGeometry x="70" y="860" width="1160" height="35" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
