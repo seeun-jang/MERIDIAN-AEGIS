@@ -1,0 +1,89 @@
+"""Track explicit, append-only event lineage without storing event payloads."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+import re
+
+
+class EventKind(StrEnum):
+    """Source data or a derived agent/tool event."""
+
+    SOURCE = "source"
+    AGENT = "agent"
+    TOOL = "tool"
+
+
+def _validate_id(value: str) -> None:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value):
+        raise ValueError("event IDs must be 1-128 characters using letters, digits, '.', '_', ':', or '-' and start with a letter or digit")
+
+
+@dataclass(frozen=True, slots=True)
+class ProvenanceEvent:
+    """An immutable event containing opaque IDs, not the data itself."""
+
+    event_id: str
+    kind: EventKind
+    parent_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _validate_id(self.event_id)
+        if not isinstance(self.kind, EventKind):
+            raise ValueError("kind must be an EventKind")
+        if not isinstance(self.parent_ids, tuple):
+            raise ValueError("parent_ids must be an immutable tuple")
+        for parent_id in self.parent_ids:
+            _validate_id(parent_id)
+        if len(set(self.parent_ids)) != len(self.parent_ids):
+            raise ValueError("parent IDs must be unique")
+        if self.event_id in self.parent_ids:
+            raise ValueError("an event cannot be its own parent")
+        if self.kind is EventKind.SOURCE and self.parent_ids:
+            raise ValueError("source events cannot have parents")
+        if self.kind is not EventKind.SOURCE and not self.parent_ids:
+            raise ValueError("derived events require at least one parent")
+
+
+class ProvenanceGraph:
+    """In-memory DAG; each parent must be registered before its child."""
+
+    def __init__(self) -> None:
+        self._events: dict[str, ProvenanceEvent] = {}
+
+    def add(self, event: ProvenanceEvent) -> None:
+        """Register a new event, rejecting invalid references without mutation."""
+        if not isinstance(event, ProvenanceEvent):
+            raise TypeError("event must be a ProvenanceEvent")
+        if event.event_id in self._events:
+            raise ValueError(f"duplicate event ID: {event.event_id}")
+        missing = tuple(parent for parent in event.parent_ids if parent not in self._events)
+        if missing:
+            raise ValueError(f"unknown parent IDs: {', '.join(missing)}")
+        # Requiring registered parents and immutable events prevents cycles.
+        self._events[event.event_id] = event
+
+    def get(self, event_id: str) -> ProvenanceEvent:
+        """Retrieve a registered event, raising KeyError for unknown IDs."""
+        return self._events[event_id]
+
+    def ancestor_ids(self, event_id: str) -> tuple[str, ...]:
+        """Return unique transitive parent IDs in lexical order, excluding self."""
+        pending = list(self.get(event_id).parent_ids)
+        seen: set[str] = set()
+        while pending:
+            parent_id = pending.pop()
+            if parent_id not in seen:
+                seen.add(parent_id)
+                pending.extend(self.get(parent_id).parent_ids)
+        return tuple(sorted(seen))
+
+    def source_ids(self, event_id: str) -> tuple[str, ...]:
+        """Return unique reachable source IDs in lexical order, including self if a source."""
+        event = self.get(event_id)
+        if event.kind is EventKind.SOURCE:
+            return (event_id,)
+        return tuple(
+            ancestor
+            for ancestor in self.ancestor_ids(event_id)
+            if self.get(ancestor).kind is EventKind.SOURCE
+        )
