@@ -1,13 +1,13 @@
 # ADR 0001 — Proposed persistence model for provenance
 
 Date: 2026-12-22
-Status: **Proposed** — requires design approval before implementation.
+Status: **Accepted for Phase 2 implementation (2026-12-24)** — integration validation remains required.
 
 ## Context
 
 The first AEGIS prototype records immutable event metadata and parent references in a process-local directed acyclic graph. It supports exact source and ancestor queries, but state does not survive restart. The next increment needs durable, queryable metadata with atomic insertion of an event and its complete parent set, isolation between sessions, and an explicit audit-friendly evolution path. Existing behavior is in backend/aegis/provenance.py and tests/test_provenance.py.
 
-## Decision proposed
+## Decision
 
 Adopt PostgreSQL as the initial persistence candidate, using a normalized adjacency-list graph with four core relations: agents, sessions, events and event_dependencies. Keep each session graph associated with one owning agent initially. External event IDs are unique only within the session. Use composite foreign keys to constrain endpoints to the same session, plus immutable server-allocated ordinal values for every event. Include ordinal copies in dependency rows, verified by composite foreign keys, so a local CHECK enforces strict decreasing order from child to parent. The session row lock serializes the append/close protocol and parent validation; complete event insertion, edges and ordinal allocation happen in one transaction.
 
@@ -35,4 +35,4 @@ See [physical design and test plan](../architecture/database-design.md) and [edi
 - Define retention/purge and backup policy, privilege grants, immutable ingestion, authorization and operational protections before a real deployment.
 - No migrations, dependencies, database creation, SQL execution or security claims are authorized by this decision document itself.
 
-Review acceptance: agree on the documented scope, schema, cross-row invariants and responsibility boundary; then use an isolated synthetic PostgreSQL environment to implement and run the tests in the database design. PostgreSQL [constraints reference](https://www.postgresql.org/docs/current/ddl-constraints.html) informs the distinction between local checks and cross-row validation. This proposal does not claim database tests have run.
+Review acceptance: agree on the documented scope, schema, cross-row invariants and responsibility boundary; then use an isolated synthetic PostgreSQL environment to implement and run the tests in the database design. PostgreSQL [constraints reference](https://www.postgresql.org/docs/current/ddl-constraints.html) informs the distinction between local checks and cross-row validation. The Phase 2 implementation is linked in the root README; this ADR does not claim database tests have passed.

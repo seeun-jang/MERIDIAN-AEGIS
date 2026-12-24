@@ -1,6 +1,6 @@
 # Database architecture — provenance persistence
 
-Status: **Proposed for review** (design only, 2026-12-22). This document specifies the first persistence increment; no database, migration, persistence API, or security enforcement exists yet. See [ADR 0001](../adr/0001-provenance-persistence.md) and the [editable ERD](database-erd.drawio).
+Status: **Design approved for Phase 2 implementation** (2026-12-24). The original design below is retained as the specification. The migration, adapter and test harness are implementation candidates; no database validation or production authorization is claimed. See the [implementation status and commands](../../README.md#postgresql-persistence-phase-2). See [ADR 0001](../adr/0001-provenance-persistence.md) and the [editable ERD](database-erd.drawio).
 
 ## 1. Goal and boundaries
 
@@ -202,7 +202,7 @@ No security gate, RLS, encryption config, policy service, risk score or audited 
 
 The design is ready for approval when the four core entities, cardinalities, keys, field names, invariants, indexing, scope, transactional algorithm, and security limitations are consistent between this document and the editable ERD. Remaining product choices (single-owner session, parent-order contract, restricted append interface, retention) need review before implementation.
 
-The following are **planned integration tests**, not executed database tests. Run on an isolated PostgreSQL instance populated only with synthetic data after approval, with independent client connections for concurrent cases.
+The following are the **integration acceptance cases**. See the implementation test harness for executable coverage. The cases must run on an isolated PostgreSQL instance populated only with synthetic data, with independent client connections for concurrent cases. See the dated development journal for actual results.
 
 | Test | Scenario | Required outcome |
 | --- | --- | --- |
@@ -223,4 +223,4 @@ The following are **planned integration tests**, not executed database tests. Ru
 | P15 | Long chain (1,100 edges) and shared-parent synthetic DAG | Exact graph results match Day 01 invariants; report actual latency/query plan without invented thresholds. |
 | P16 | Force counter exhaustion near BIGINT limit on synthetic fixture | Fail without overflow, counter drift, or partial data. |
 
-A later database implementation is only complete when the migration can be applied reproducibly, the actual integration tests pass, and its privileges and failure boundaries have been verified. This document is not that implementation.
+A database implementation is only complete when the migration can be applied reproducibly, the actual integration tests pass, and its privileges and failure boundaries have been verified. This document specifies the design, not evidence that the implementation passed.

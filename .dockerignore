@@ -1,0 +1,14 @@
+# Supply only the explicitly tracked test build inputs, not local .env or office data.
+**
+!Dockerfile.test
+!requirements-db.txt
+!backend
+!backend/aegis
+!backend/aegis/*.py
+!database
+!database/migrations
+!database/migrations/001_provenance.sql
+!scripts
+!scripts/postgres_test_setup.py
+!tests
+!tests/test_*.py
