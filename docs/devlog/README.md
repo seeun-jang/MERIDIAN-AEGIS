@@ -6,7 +6,8 @@ A dated engineering record for MERIDIAN-AEGIS. Entries document the actual imple
 
 | Date (KST) | Increment | Status |
 | --- | --- | --- |
-| [2026-12-22](2026-12-22.md) | Day 01 — Provenance lineage prototype; documentation; database design | PR #1/#2 merged; database design pending review |
+| [2026-12-22](2026-12-22.md) | Day 01 — Provenance lineage prototype; documentation; database design | PR #1/#2/#3 merged |
+| [2026-12-24](2026-12-24.md) | Phase 2 — PostgreSQL persistence implementation | Draft review; integration validation pending |
 
 ## Entry format
 

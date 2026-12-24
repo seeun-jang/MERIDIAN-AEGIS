@@ -1,0 +1,37 @@
+# Isolated development-test services. Do not expose or deploy as production infrastructure.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: aegis_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${AEGIS_TEST_ADMIN_PASSWORD:?Run scripts/run_postgres_tests.py}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=trust
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    networks:
+      - testnet
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "postgres", "-d", "aegis_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    environment:
+      AEGIS_TEST_INTEGRATION: "1"
+      AEGIS_TEST_ADMIN_PASSWORD: ${AEGIS_TEST_ADMIN_PASSWORD:?Run scripts/run_postgres_tests.py}
+      AEGIS_TEST_RUNTIME_PASSWORD: ${AEGIS_TEST_RUNTIME_PASSWORD:?Run scripts/run_postgres_tests.py}
+    networks:
+      - testnet
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_postgres.py", "-v"]
+
+volumes:
+  postgres_test_data:
+
+networks:
+  testnet:
+    internal: true

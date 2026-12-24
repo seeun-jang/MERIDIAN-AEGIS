@@ -1,0 +1,3 @@
+# PostgreSQL adapter / integration fixture dependency. Exact package version;
+# platform wheel hashes and container image digests are not locked in this MVP.
+psycopg[binary]==3.3.10
