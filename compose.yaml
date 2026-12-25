@@ -27,7 +27,7 @@ services:
       AEGIS_TEST_RUNTIME_PASSWORD: ${AEGIS_TEST_RUNTIME_PASSWORD:?Run scripts/run_postgres_tests.py}
     networks:
       - testnet
-    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_postgres.py", "-v"]
+    command: ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*postgres.py", "-v"]
 
 volumes:
   postgres_test_data:

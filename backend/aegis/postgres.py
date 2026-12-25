@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import IsolationLevel
 
+from .errors import EventConflict, InvalidEventReference
 from .provenance import EventKind, ProvenanceEvent, _validate_id
 
 
@@ -110,7 +111,7 @@ class PostgresProvenanceGraph:
         except psycopg.errors.InsufficientPrivilege:
             raise PermissionError("session unavailable") from None
         except psycopg.errors.UniqueViolation:
-            raise ValueError("duplicate event ID") from None
+            raise EventConflict("duplicate event ID") from None
         except (
             psycopg.errors.InvalidParameterValue,
             psycopg.errors.ObjectNotInPrerequisiteState,
@@ -122,7 +123,8 @@ class PostgresProvenanceGraph:
                 "55000": "session closed",
                 "22003": "ordinal exhausted",
             }
-            raise ValueError(messages[exc.sqlstate]) from None
+            error = InvalidEventReference if exc.sqlstate == "22023" else EventConflict
+            raise error(messages[exc.sqlstate]) from None
 
     def _read(self, sql: str, event_id: str) -> list[tuple]:
         _validate_id(event_id)

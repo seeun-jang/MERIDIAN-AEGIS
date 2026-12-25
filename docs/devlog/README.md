@@ -7,7 +7,8 @@ A dated engineering record for MERIDIAN-AEGIS. Entries document the actual imple
 | Date (KST) | Increment | Status |
 | --- | --- | --- |
 | [2026-12-22](2026-12-22.md) | Day 01 — Provenance lineage prototype; documentation; database design | PR #1/#2/#3 merged |
-| [2026-12-24](2026-12-24.md) | Phase 2 — PostgreSQL persistence implementation | Draft review; integration validation pending |
+| [2026-12-24](2026-12-24.md) | Phase 2 — PostgreSQL persistence implementation | PR #4 merged; 17 unit and 16 PostgreSQL tests passed |
+| [2026-12-25](2026-12-25.md) | Phase 3A — Private provenance API | 54 distinct tests passed; approval and Docker CI pending |
 
 ## Entry format
 
