@@ -1,0 +1,29 @@
+digraph AEGIS {
+    graph [rankdir=TB, bgcolor="white", pad="0.30", nodesep="0.34", ranksep="0.58", splines=ortho, outputorder=edgesfirst, dpi=200];
+    node [shape=box, style="rounded,filled", fillcolor="#F5F7FA", color="#C7D0DC", penwidth=1.2, fontname="DejaVu Sans", fontsize=13.2, fontcolor="#17283B", margin="0.20,0.16", width=1.45, height=0.68];
+    edge [color="#486078", penwidth=1.35, arrowsize=0.75];
+
+    A [label="External data\nand agent events"];
+    B [label="Event\ningestion"];
+    C [label="Provenance\ngraph", fillcolor="#E9F0FC", color="#7297C7", penwidth=1.6];
+    D [label="Risk\ncontext"];
+    E [label="Historical policy\nsimulation", fillcolor="#EDEAF8", color="#9C92BD"];
+    F [label="Simulated\noutcomes"];
+    G [label="Analysis\naudit", fillcolor="#F3EFF9", color="#B2A6CA"];
+    H [label="Dashboard"];
+    I [label="Policy simulation\nand benchmarks"];
+
+    {rank=same; A; B; C; D; E;}
+    {rank=same; F; G;}
+    {rank=same; H; I;}
+
+    A -> B;
+    B -> C;
+    C -> D;
+    D -> E;
+    E -> F;
+    E -> G;
+    C -> H;
+    G -> H;
+    G -> I;
+}
