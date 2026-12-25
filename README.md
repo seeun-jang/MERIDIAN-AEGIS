@@ -37,18 +37,7 @@ These are research goals, not claims of proven superiority or novelty. Prior-art
 
 The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph and Phase 2 PostgreSQL persistence are verified; Phase 3A adds the private ingestion/query boundary.
 
-```mermaid
-flowchart LR
-    A[External data and agent events] --> B[Event ingestion]
-    B --> C[Provenance graph]
-    C --> D[Risk context]
-    D --> E[Historical policy simulation]
-    E --> F[Simulated outcomes]
-    E --> G[Analysis audit]
-    C --> H[Dashboard]
-    G --> H
-    G --> I[Policy simulation and benchmarks]
-```
+![MERIDIAN-AEGIS architecture overview: event ingestion, provenance graph, risk context, historical policy simulation, simulated outcomes, analysis audit, dashboard, and policy simulation benchmarks.](docs/architecture/architecture-overview.png)
 
 **Current implementation:** Python 3.12. The dependency-free in-memory graph stores opaque identifiers and parent relationships, not raw prompts or documents. The PostgreSQL 17 adapter uses Psycopg 3 and a restricted transactional write interface.
 
