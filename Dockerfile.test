@@ -2,12 +2,12 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-COPY requirements-db.txt .
-RUN python -m pip install --no-cache-dir -r requirements-db.txt \
+COPY requirements-db.txt requirements-api.txt requirements-api-test.txt .
+RUN python -m pip install --no-cache-dir -r requirements-api-test.txt \
     && useradd --create-home --uid 10001 tester
 COPY backend/ backend/
 COPY database/migrations/001_provenance.sql database/migrations/001_provenance.sql
 COPY scripts/postgres_test_setup.py scripts/postgres_test_setup.py
 COPY tests/ tests/
 USER tester
-CMD ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_postgres.py", "-v"]
+CMD ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*postgres.py", "-v"]

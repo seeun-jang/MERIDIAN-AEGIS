@@ -4,7 +4,7 @@
 
 MERIDIAN-AEGIS is an early-stage public research and engineering project for understanding, evaluating, and controlling the security risks of AI agents. It focuses on what information an agent uses, where that information came from, how it influences subsequent actions, and which security policies govern those actions.
 
-**Status:** The in-memory provenance graph is verified. Phase 2 adds a PostgreSQL persistence implementation candidate; database integration tests must pass before it is treated as complete. Enforcement and the web application remain planned.
+**Status:** The in-memory provenance graph and Phase 2 PostgreSQL persistence passed the merged [Phase 2 main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51600479636) (17 unit and 16 database tests). Phase 3A introduces a private metadata-only provenance API (16 ASGI and 21 native PostgreSQL acceptance tests passed, Docker CI pending); see the [API contract](docs/architecture/provenance-api.md) and latest journal for validation status. Risk propagation, policy simulation and the dashboard remain planned.
 
 ## The problem
 
@@ -16,10 +16,11 @@ AEGIS investigates whether explicit data provenance and context-aware policy dec
 
 | Capability | Goal | Status |
 | --- | --- | --- |
-| Provenance Tracking Engine | Track explicit source, agent, and tool event dependencies. | Verified in-memory prototype; PostgreSQL adapter awaiting integration validation |
+| Provenance Tracking Engine | Track explicit source, agent, and tool event dependencies. | Verified in-memory graph and Phase 2 PostgreSQL persistence |
+| Private Provenance API | Authenticated metadata ingestion and source/ancestor queries with session isolation. | Phase 3A implementation; validation in development journal |
 | Risk Propagation Graph | Explore which downstream events could be affected by a risky source. | Planned |
-| Context-Aware Authorization | Evaluate actions against role, resource, source context, and deterministic policies. | Planned |
-| Security Audit & Policy Simulation | Record decision reasons and replay historical events under candidate policies. | Planned |
+| Historical Policy Simulation | Evaluate recorded events against role, resource, source context, and candidate deterministic policies. | Planned |
+| Security Audit & Incident Timeline | Reconstruct recorded events and explain simulated policy decisions. | Planned |
 | Security Benchmark Lab | Compare protection approaches with controlled synthetic workloads. | Planned |
 | Security Dashboard | Visualize provenance, decision history, and experiment results. | Planned |
 | Selective Memory Recovery | Explore isolation and recovery of affected memory versions. | Research candidate |
@@ -27,23 +28,23 @@ AEGIS investigates whether explicit data provenance and context-aware policy dec
 ### Differentiation goals
 
 - Trace declared information dependencies across agent and tool events instead of relying solely on input filtering.
-- Make security decisions explainable through source references, policy reasons, and auditable records.
+- Make historical security analysis explainable through source references, policy reasons, and auditable records.
 - Evaluate security alongside legitimate task success, false positives, latency, and provenance accuracy rather than claiming protection without measurements.
 
 These are research goals, not claims of proven superiority or novelty. Prior-art comparison and experiments are required before drawing conclusions.
 
 ## Architecture direction
 
-The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph is verified; the PostgreSQL persistence candidate has not yet passed integration validation.
+The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph and Phase 2 PostgreSQL persistence are verified; Phase 3A adds the private ingestion/query boundary.
 
 ```mermaid
 flowchart LR
     A[External data and agent events] --> B[Event ingestion]
     B --> C[Provenance graph]
     C --> D[Risk context]
-    D --> E[Policy evaluation]
-    E --> F[Allow / Deny / Review]
-    E --> G[Decision audit]
+    D --> E[Historical policy simulation]
+    E --> F[Simulated outcomes]
+    E --> G[Analysis audit]
     C --> H[Dashboard]
     G --> H
     G --> I[Policy simulation and benchmarks]
@@ -51,17 +52,17 @@ flowchart LR
 
 **Current implementation:** Python 3.12. The dependency-free in-memory graph stores opaque identifiers and parent relationships, not raw prompts or documents. The PostgreSQL 17 adapter uses Psycopg 3 and a restricted transactional write interface.
 
-**Proposed stack, subject to design review:** FastAPI, PostgreSQL, SQLAlchemy, Docker, React, and a policy engine. Keep the architecture modular and introduce additional infrastructure only where justified. The development focus is approximately 70% backend, database, security, and infrastructure; 30% frontend and UX.
+**Proposed stack, subject to design review:** FastAPI, PostgreSQL, Psycopg, Docker, React, and a policy engine. Keep the architecture modular and introduce additional infrastructure only where justified. The development focus is approximately 70% backend, database, security, and infrastructure; 30% frontend and UX.
 
 ### PostgreSQL persistence (Phase 2)
 
-The [database design](docs/architecture/database-design.md), [editable ERD](docs/architecture/database-erd.drawio), [PNG preview](docs/architecture/database-erd.png), and [ADR 0001](docs/adr/0001-provenance-persistence.md) describe the four core relations. The candidate implementation consists of:
+The [database design](docs/architecture/database-design.md), [editable ERD](docs/architecture/database-erd.drawio), [PNG preview](docs/architecture/database-erd.png), and [ADR 0001](docs/adr/0001-provenance-persistence.md) describe the four core relations. The verified Phase 2 implementation consists of:
 
 - [Migration 001](database/migrations/001_provenance.sql): agents, sessions, events, and event dependencies; composite foreign keys, immutable ordinal ordering through the restricted interface, and indexes.
 - [PostgreSQL adapter](backend/aegis/postgres.py): a session-bound graph with the existing event model and a transaction per operation.
 - [Isolated test harness](scripts/run_postgres_tests.py): a private Docker Compose network, disposable test credentials, persistent test volume, physical database restart, and the P01–P16 integration cases. No host database port is published.
 
-The service must authenticate callers and supply an authorized agent/session context. An agent UUID is not proof of identity. The runtime login must have no ownership, administrative authority, or additional table privileges. The candidate does not implement end-user authentication, RLS, production deployment, or verified security efficacy.
+The service must authenticate callers and supply an authorized agent/session context. An agent UUID is not proof of identity. The runtime login must have no ownership, administrative authority, or additional table privileges. Phase 2 did not implement end-user authentication, RLS, production deployment, or verified security efficacy. Phase 3A adds a private agent credential boundary, not a full identity service.
 
 #### Reproduce database validation
 
@@ -72,7 +73,7 @@ python -m unittest discover -s tests -v
 python scripts/run_postgres_tests.py
 ```
 
-The first command runs the dependency-free tests and skips database-only tests outside their isolated harness. The second command builds an isolated test image, applies the migration, checks persistence after a real database restart, executes the database tests, and removes only its randomly named test project. A nonzero exit is a failed or blocked run; do not treat it as a pass. Do not use production credentials or data.
+The first command runs the dependency-free tests, plus API contract tests if their dependencies are installed; it skips database-only tests outside the isolated harness. The second command builds an isolated test image, applies the migration, checks persistence after a real database restart, executes the database tests, and removes only its randomly named test project. A nonzero exit is a failed or blocked run; do not treat it as a pass. If Docker is unavailable, the [optional native fixture](docs/architecture/provenance-api.md#validation) executes the same integration suite with a trusted local PostgreSQL 17 installation, but does not verify Docker CI. Do not use production credentials or data.
 
 For an existing isolated PostgreSQL deployment, a trusted migration owner can apply the SQL once using `psql` with `ON_ERROR_STOP=1`. Provision a dedicated restricted login with membership in `aegis_runtime`; the login must not own schema or tables. Use a secret-managed DSN at application runtime. No production-ready deployment is provided.
 
@@ -91,6 +92,10 @@ assert graph.source_ids("tool-1") == ("document-1",)
 ```
 
 This database example requires a migrated database and installed `requirements-db.txt`; it is not a substitute for the integration suite. Persist the agent/session IDs in an authorized application context to reopen the same graph later. Duplicate registration and event IDs are conflicts, not upserts. Parent order is represented as a set and returned in lexical order.
+
+## Private provenance API (Phase 3A)
+
+The API provides event registration and event, ancestor, and source lookup for an authenticated agent in an owned session. It stores only opaque metadata, does not accept raw prompts, and returns a common sanitized error contract. The [API contract and private startup guide](docs/architecture/provenance-api.md) describes setup, security boundaries, limits and exact validation commands. No public deployment is provided.
 
 ## Quick start
 
@@ -120,24 +125,25 @@ The graph rejects duplicate event IDs, unknown parent references, sources with p
 
 ### Current limitations
 
-- Events represent explicitly declared dependencies, not verified semantic information flow. The prototype does not authenticate event producers.
-- The in-memory backend is process-local and not thread-safe. The PostgreSQL adapter is intended to provide durable storage, but must pass the integration suite before that claim is verified. Never use sensitive values as identifiers.
-- There is no HTTP service, tool execution, risk scoring, policy enforcement, or verified security effectiveness yet.
+- Events represent explicitly declared dependencies, not verified semantic information flow. The underlying graph does not authenticate event producers; the private API authenticates configured agent credentials, not the truth of their declarations.
+- The in-memory backend is process-local and not thread-safe. Phase 2 PostgreSQL storage passed the isolated restart and persistence acceptance tests. Never use sensitive values as identifiers.
+- The HTTP API is private development infrastructure; no tool execution, risk scoring, policy enforcement, or verified security effectiveness yet.
 - Security experiments will use synthetic data and isolated test environments, not real credentials or unauthorized systems.
 
 ## Research and evaluation
 
 Initial research references include [Fides](https://arxiv.org/abs/2505.23643), which explores information-flow control for AI agents, and [AgentDojo](https://arxiv.org/abs/2406.13352), an agent security evaluation framework. These are reference material, not dependencies integrated into the current prototype.
 
-The intended evaluation compares an unprotected baseline, a static-policy baseline, and provenance-aware authorization under consistent workloads. Planned metrics include unauthorized-action blocking, legitimate task success, false positives, provenance accuracy, and p95 latency. No benchmark results are claimed before experiments are run.
+The intended evaluation compares an unprotected baseline, a static-policy baseline, and provenance-aware historical analysis under consistent workloads. Planned metrics include unauthorized-action blocking, legitimate task success, false positives, provenance accuracy, and p95 latency. No benchmark results are claimed before experiments are run. AEGIS is focused on security intelligence and historical analysis; it is separate from EVIDENARC, which focuses on runtime authorization, safe replanning and adversarial execution testing.
 
 ## Development roadmap
 
 | Phase | Focus |
 | --- | --- |
 | 1 | Provenance prototype, requirements, threat model, and architecture decisions |
-| 2 | Database schema, persistence, event ingestion, and API contracts |
-| 3 | Risk graph, deterministic policy decisions, and decision audit |
+| 2 | Database schema and persistence (verified) |
+| 3A | Private event ingestion / lineage API |
+| 3B | Risk graph, deterministic historical policy simulation, and decision audit |
 | 4 | Dashboard and historical policy simulation |
 | 5 | Comparative benchmarks, integration tests, deployment, and technical report |
 
@@ -149,5 +155,6 @@ See the [development journal](docs/devlog/README.md) for dated engineering incre
 
 - [Day 01 — Provenance lineage prototype (2026-12-22)](docs/devlog/2026-12-22.md)
 - [2026-12-24 — PostgreSQL persistence implementation](docs/devlog/2026-12-24.md)
+- [2026-12-25 — Private provenance API](docs/devlog/2026-12-25.md)
 
 Development follows small, tested changes on working branches, followed by review and merge. Public documentation is in English; commit messages describe why the change was made, what changed, how it was verified, and remaining limitations.

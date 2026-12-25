@@ -1,0 +1,6 @@
+# API runtime pins; additional transitive packages and hashes are not yet locked.
+-r requirements-db.txt
+fastapi==0.168.2
+starlette==1.11.2
+pydantic==2.14.2
+uvicorn==0.58.0
