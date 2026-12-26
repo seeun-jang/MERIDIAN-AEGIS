@@ -34,7 +34,7 @@ def fixture_dsn(*, admin: bool = False, application_name: str = "aegis-test") ->
 
 
 def setup() -> None:
-    migration = Path(__file__).resolve().parents[1] / "database/migrations/001_provenance.sql"
+    migrations = Path(__file__).resolve().parents[1] / "database/migrations"
     with psycopg.connect(fixture_dsn(admin=True), autocommit=True) as conn:
         dbname, server_version = conn.execute(
             "SELECT current_database(), current_setting('server_version_num')"
@@ -43,7 +43,8 @@ def setup() -> None:
             raise RuntimeError("Fixture requires a new isolated PostgreSQL 17 aegis_test database")
         if conn.execute("SELECT to_regnamespace('aegis')").fetchone()[0] is not None:
             raise RuntimeError("Aegis schema already exists; refusing to overwrite it")
-        conn.execute(migration.read_text(encoding="utf-8"), prepare=False)
+        for name in ("001_provenance.sql", "002_impact.sql"):
+            conn.execute((migrations / name).read_text(encoding="utf-8"), prepare=False)
         conn.execute(
             sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
                     "NOREPLICATION NOBYPASSRLS INHERIT PASSWORD {}").format(

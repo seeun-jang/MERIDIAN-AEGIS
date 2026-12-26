@@ -14,6 +14,7 @@ if INTEGRATION_ENABLED:
     from fastapi.testclient import TestClient
     from backend.aegis.api import create_app, create_app_from_env
     from backend.aegis.postgres import PostgresProvenanceStore
+    from backend.aegis.provenance import MAX_IMPACT_EVENTS
     from scripts.postgres_test_setup import fixture_dsn
 
 
@@ -72,7 +73,7 @@ class PostgresAPIIntegrationTests(unittest.TestCase):
     def test_H02_foreign_session_isolation(self):
         self.assertEqual(self.add("private",sid=self.foreign,token=self.other_token).status_code,201)
         saved = self.snapshot(self.foreign)
-        for tail in ["/private","/private/ancestors","/private/sources"]:
+        for tail in ["/private","/private/ancestors","/private/sources","/private/impact"]:
             forbidden = self.client.get(self.path(self.foreign,tail),headers=self.headers())
             missing = self.client.get(self.path(uuid4(),tail),headers=self.headers())
             self.assertEqual(forbidden.status_code,404)
@@ -116,3 +117,55 @@ class PostgresAPIIntegrationTests(unittest.TestCase):
             self.assertEqual(client.get(self.path(tail="/factory-source/sources"),headers=self.headers()).json(),
                              {"event_id":"factory-source","source_ids":["factory-source"]})
             self.assertEqual(client.get(self.path(tail="/factory-source"),headers=self.headers(self.other_token)).status_code,404)
+
+    def test_H06_impact_diamond_session_isolation_closed_read(self):
+        for name,kind,parents in [("s","source",[]),("b","tool",["s"]),("a","agent",["s"]),("z","tool",["a","b"])]:
+            self.assertEqual(self.add(name,kind,parents).status_code,201)
+        self.assertEqual(self.add("s",sid=self.sid2).status_code,201)
+        self.assertEqual(self.add("unrelated","tool",["s"],sid=self.sid2).status_code,201)
+        self.store.close_session(self.owner,self.sid)
+        saved = self.snapshot(self.sid)
+        r = self.client.get(self.path(tail="/s/impact"),headers=self.headers())
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json(),{"event_id":"s","affected_event_ids":["a","b","z"],"affected_count":3,"basis":"declared_dependencies"})
+        self.assertEqual(r.headers["Cache-Control"],"no-store")
+        self.assertEqual(self.client.get(self.path(tail="/z/impact"),headers=self.headers()).json()["affected_event_ids"],[])
+        self.assertEqual(self.snapshot(self.sid),saved)
+
+    def test_H07_impact_exact_bound_and_overflow(self):
+        self.assertEqual(self.add("s").status_code,201)
+        statement = "SELECT aegis.append_event(%s::uuid,%s::uuid,%s::text,%s::text,%s::text[])"
+        with psycopg.connect(fixture_dsn()) as conn:
+            for i in range(MAX_IMPACT_EVENTS):
+                conn.execute(statement,(self.owner,self.sid,f"n{i:04}","tool",["s"]))
+        r = self.client.get(self.path(tail="/s/impact"),headers=self.headers())
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()["affected_event_ids"],[f"n{i:04}" for i in range(MAX_IMPACT_EVENTS)])
+        self.assertEqual(self.add("overflow","tool",["s"]).status_code,201)
+        saved = self.snapshot(self.sid)
+        r = self.client.get(self.path(tail="/s/impact"),headers=self.headers())
+        self.assertEqual(r.status_code,422)
+        self.assertEqual(r.json()["error"]["code"],"impact_limit_exceeded")
+        self.assertEqual(set(r.json()),{"error"})
+        self.assertEqual(self.snapshot(self.sid),saved)
+
+    def test_H08_impact_database_timeout_no_partial_result(self):
+        self.assertEqual(self.add("s").status_code,201)
+        with psycopg.connect(fixture_dsn(admin=True)) as conn:
+            conn.execute("LOCK TABLE aegis.event_dependencies IN ACCESS EXCLUSIVE MODE")
+            r = self.client.get(self.path(tail="/s/impact"),headers=self.headers())
+            self.assertEqual(r.status_code,503)
+            self.assertEqual(r.json()["error"]["code"],"impact_timeout")
+            self.assertEqual(set(r.json()),{"error"})
+        self.assertEqual(self.client.get(self.path(tail="/s/impact"),headers=self.headers()).status_code,200)
+
+    def test_H09_impact_function_permission(self):
+        with psycopg.connect(fixture_dsn(admin=True)) as conn:
+            public_execute = conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+                "CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a "
+                "WHERE n.nspname='aegis' AND p.proname='descendant_ids' AND a.grantee=0 AND a.privilege_type='EXECUTE')"
+            ).fetchone()[0]
+            self.assertFalse(public_execute)
+        with psycopg.connect(fixture_dsn()) as conn:
+            self.assertTrue(conn.execute("SELECT has_function_privilege(current_user,'aegis.descendant_ids(uuid,uuid,text)','EXECUTE')").fetchone()[0])

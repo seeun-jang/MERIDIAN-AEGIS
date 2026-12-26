@@ -22,7 +22,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
-from .errors import EventConflict, InvalidEventReference
+from .errors import EventConflict, InvalidEventReference, ImpactLimitExceeded, ImpactAnalysisTimeout
 from .provenance import EventKind, ProvenanceEvent, _validate_id
 
 
@@ -38,6 +38,7 @@ class Graph(Protocol):
     def get(self, event_id: str) -> ProvenanceEvent: ...
     def ancestor_ids(self, event_id: str) -> tuple[str, ...]: ...
     def source_ids(self, event_id: str) -> tuple[str, ...]: ...
+    def descendant_ids(self, event_id: str) -> tuple[str, ...]: ...
 
 
 class Store(Protocol):
@@ -193,13 +194,21 @@ def create_app(store: Store, credentials: Mapping[str, UUID]) -> FastAPI:
                 return graph.get(value)
             if action == "ancestors":
                 return graph.ancestor_ids(value)
-            return graph.source_ids(value)
+            if action == "sources":
+                return graph.source_ids(value)
+            if action == "impact":
+                return graph.descendant_ids(value)
+            raise RuntimeError("unknown graph action")
         except (PermissionError, KeyError):
             raise not_found() from None
         except EventConflict:
             raise ApiError(409, "event_conflict", "Event cannot be registered.") from None
         except InvalidEventReference:
             raise ApiError(422, "invalid_reference", "Invalid event dependency.") from None
+        except ImpactLimitExceeded:
+            raise ApiError(422, "impact_limit_exceeded", "Impact exceeds the supported limit.") from None
+        except ImpactAnalysisTimeout:
+            raise ApiError(503, "impact_timeout", "Impact analysis timed out.") from None
         except Exception:
             # Unexpected storage exceptions may contain database credentials or IDs.
             raise ApiError(503, "storage_unavailable", "Storage unavailable.") from None
@@ -239,6 +248,13 @@ def create_app(store: Store, credentials: Mapping[str, UUID]) -> FastAPI:
         validate_path(event_id)
         return response({"event_id": event_id, "source_ids": list(
             call_graph(agent_id, session_id, "sources", event_id))})
+
+    @app.get("/v1/sessions/{session_id}/events/{event_id}/impact")
+    def impact(session_id: UUID, event_id: str, agent_id: UUID = Depends(authenticate)):
+        validate_path(event_id)
+        affected = call_graph(agent_id, session_id, "impact", event_id)
+        return response({"event_id": event_id, "affected_event_ids": list(affected),
+                         "affected_count": len(affected), "basis": "declared_dependencies"})
 
     return app
 

@@ -4,7 +4,7 @@
 
 MERIDIAN-AEGIS is an early-stage public research and engineering project for understanding, evaluating, and controlling the security risks of AI agents. It focuses on what information an agent uses, where that information came from, how it influences subsequent actions, and which security policies govern those actions.
 
-**Status:** The in-memory provenance graph and Phase 2 PostgreSQL persistence passed the merged [Phase 2 main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51600479636) (17 unit and 16 database tests). Phase 3A introduces a private metadata-only provenance API (16 ASGI and 21 native PostgreSQL acceptance tests passed, Docker CI pending); see the [API contract](docs/architecture/provenance-api.md) and latest journal for validation status. Risk propagation, policy simulation and the dashboard remain planned.
+**Status:** The in-memory provenance graph and Phase 2 PostgreSQL persistence passed the merged [Phase 2 main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51600479636) (17 unit and 16 database tests). Phase 3A private metadata-only ingestion and lineage queries passed [merged main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51750342686) (54 distinct tests). Phase 3B-1 adds bounded downstream impact analysis over declared dependencies; see the [API contract](docs/architecture/provenance-api.md) and latest journal for validation status. Risk scoring, policy simulation and the dashboard remain planned.
 
 ## The problem
 
@@ -17,8 +17,8 @@ AEGIS investigates whether explicit data provenance and context-aware policy dec
 | Capability | Goal | Status |
 | --- | --- | --- |
 | Provenance Tracking Engine | Track explicit source, agent, and tool event dependencies. | Verified in-memory graph and Phase 2 PostgreSQL persistence |
-| Private Provenance API | Authenticated metadata ingestion and source/ancestor queries with session isolation. | Phase 3A implementation; validation in development journal |
-| Risk Propagation Graph | Explore which downstream events could be affected by a risky source. | Planned |
+| Private Provenance API | Authenticated metadata ingestion and source/ancestor/impact queries with session isolation. | Phase 3A verified; Phase 3B-1 adds impact lookup |
+| Risk Propagation Graph | Explore which downstream events could be affected by a selected event. | Phase 3B-1 declared downstream traversal; risk labels and scoring planned |
 | Historical Policy Simulation | Evaluate recorded events against role, resource, source context, and candidate deterministic policies. | Planned |
 | Security Audit & Incident Timeline | Reconstruct recorded events and explain simulated policy decisions. | Planned |
 | Security Benchmark Lab | Compare protection approaches with controlled synthetic workloads. | Planned |
@@ -35,7 +35,7 @@ These are research goals, not claims of proven superiority or novelty. Prior-art
 
 ## Architecture direction
 
-The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph and Phase 2 PostgreSQL persistence are verified; Phase 3A adds the private ingestion/query boundary.
+The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph and Phase 2 PostgreSQL persistence are verified; Phase 3A adds the private ingestion/query boundary; Phase 3B-1 adds read-only downstream impact queries.
 
 ![MERIDIAN-AEGIS architecture overview: event ingestion, provenance graph, risk context, historical policy simulation, simulated outcomes, analysis audit, dashboard, and policy simulation benchmarks.](docs/architecture/architecture-overview.png)
 
@@ -82,9 +82,11 @@ assert graph.source_ids("tool-1") == ("document-1",)
 
 This database example requires a migrated database and installed `requirements-db.txt`; it is not a substitute for the integration suite. Persist the agent/session IDs in an authorized application context to reopen the same graph later. Duplicate registration and event IDs are conflicts, not upserts. Parent order is represented as a set and returned in lexical order.
 
-## Private provenance API (Phase 3A)
+## Private provenance API (Phases 3A and 3B-1)
 
-The API provides event registration and event, ancestor, and source lookup for an authenticated agent in an owned session. It stores only opaque metadata, does not accept raw prompts, and returns a common sanitized error contract. The [API contract and private startup guide](docs/architecture/provenance-api.md) describes setup, security boundaries, limits and exact validation commands. No public deployment is provided.
+The API provides event registration and event, ancestor, source, and downstream impact lookup for an authenticated agent in an owned session. It stores only opaque metadata, does not accept raw prompts, and returns a common sanitized error contract. The [API contract and private startup guide](docs/architecture/provenance-api.md) describes setup, security boundaries, limits and exact validation commands. No public deployment is provided.
+
+[Migration 002](database/migrations/002_impact.sql) adds a restricted reverse-traversal function without modifying migration 001. The impact endpoint returns unique downstream event IDs (excluding the seed), their count, and the declared-dependency basis. It rejects sets larger than 1,000 events and applies a five-second PostgreSQL statement timeout; it never returns a partial impact set. This is potential declared impact, not confirmed contamination.
 
 ## Quick start
 
@@ -108,9 +110,10 @@ graph.add(ProvenanceEvent("tool-call-1", EventKind.TOOL, ("agent-step-1",)))
 
 assert graph.source_ids("tool-call-1") == ("document-1",)
 assert graph.ancestor_ids("tool-call-1") == ("agent-step-1", "document-1")
+assert graph.descendant_ids("document-1") == ("agent-step-1", "tool-call-1")
 ```
 
-The graph rejects duplicate event IDs, unknown parent references, sources with parents, derived events without parents, repeated parents, and self-references. Parents must be registered before their children; this prevents cycles during insertion. Ancestor and source queries deduplicate shared dependencies and return IDs in lexical order.
+The graph rejects duplicate event IDs, unknown parent references, sources with parents, derived events without parents, repeated parents, and self-references. Parents must be registered before their children; this prevents cycles during insertion. Ancestor, source, and downstream impact queries deduplicate shared dependencies and return IDs in lexical order.
 
 ### Current limitations
 
@@ -131,7 +134,8 @@ The intended evaluation compares an unprotected baseline, a static-policy baseli
 | --- | --- |
 | 1 | Provenance prototype, requirements, threat model, and architecture decisions |
 | 2 | Database schema and persistence (verified) |
-| 3A | Private event ingestion / lineage API |
+| 3A | Private event ingestion / lineage API (verified) |
+| 3B-1 | Bounded downstream impact queries over declared dependencies |
 | 3B | Risk graph, deterministic historical policy simulation, and decision audit |
 | 4 | Dashboard and historical policy simulation |
 | 5 | Comparative benchmarks, integration tests, deployment, and technical report |
@@ -145,5 +149,6 @@ See the [development journal](docs/devlog/README.md) for dated engineering incre
 - [Day 01 — Provenance lineage prototype (2026-12-22)](docs/devlog/2026-12-22.md)
 - [2026-12-24 — PostgreSQL persistence implementation](docs/devlog/2026-12-24.md)
 - [2026-12-25 — Private provenance API](docs/devlog/2026-12-25.md)
+- [2026-12-26 — Downstream impact analysis](docs/devlog/2026-12-26.md)
 
 Development follows small, tested changes on working branches, followed by review and merge. Public documentation is in English; commit messages describe why the change was made, what changed, how it was verified, and remaining limitations.
