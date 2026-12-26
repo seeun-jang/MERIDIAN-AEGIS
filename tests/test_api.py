@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from backend.aegis.errors import EventConflict, InvalidEventReference
-from backend.aegis.provenance import ProvenanceGraph
+from backend.aegis.errors import EventConflict, InvalidEventReference, ImpactAnalysisTimeout
+from backend.aegis.provenance import ProvenanceGraph, ProvenanceEvent, EventKind, MAX_IMPACT_EVENTS
 
 API_AVAILABLE = find_spec("fastapi") is not None and find_spec("httpx") is not None
 if API_AVAILABLE:
@@ -90,7 +90,7 @@ class APIContractTests(unittest.TestCase):
             self.assertEqual(result.headers["Cache-Control"], "no-store")
 
     def test_A02_auth_required_all_routes(self):
-        for tail in ["/x", "/x/ancestors", "/x/sources"]:
+        for tail in ["/x", "/x/ancestors", "/x/sources", "/x/impact"]:
             r = self.client.get(self.path(tail=tail))
             self.assert_error(r, 401, "unauthorized")
             self.assertEqual(r.headers["WWW-Authenticate"], "Bearer")
@@ -108,7 +108,7 @@ class APIContractTests(unittest.TestCase):
 
     def test_A04_foreign_and_missing_session_indistinguishable(self):
         self.assertEqual(self.add("private", sid=self.foreign, token=self.other_token).status_code, 201)
-        for tail in ["/private", "/private/ancestors", "/private/sources"]:
+        for tail in ["/private", "/private/ancestors", "/private/sources", "/private/impact"]:
             foreign = self.client.get(self.path(self.foreign, tail), headers=self.headers())
             missing = self.client.get(self.path(uuid4(), tail), headers=self.headers())
             self.assert_error(foreign, 404, "not_found")
@@ -179,7 +179,7 @@ class APIContractTests(unittest.TestCase):
                 self.assert_error(r, 503,"storage_unavailable")
                 self.assertNotIn("synthetic-private-marker", r.text)
 
-    def test_A13_only_four_routes_no_query(self):
+    def test_A13_only_five_routes_no_query(self):
         self.assert_error(self.client.get("/docs"), 404, "not_found")
         self.assert_error(self.client.get("/openapi.json"), 404, "not_found")
         self.assert_error(self.client.delete(self.path(tail="/s")), 405, "method_not_allowed")
@@ -205,6 +205,36 @@ class APIContractTests(unittest.TestCase):
     def test_A16_header_bounds(self):
         headers = {**self.headers(), "X-Synthetic": "x"*17000}
         self.assert_error(self.client.get(self.path(tail="/s"), headers=headers),431,"request_too_large")
+
+    def test_A17_impact_contract(self):
+        for name, kind, parents in [("s","source",[]),("b","agent",["s"]),
+                                    ("a","tool",["s"]),("z","agent",["b","a"]),
+                                    ("unrelated","source",[])]:
+            self.assertEqual(self.add(name,kind,parents).status_code,201)
+        r = self.client.get(self.path(tail="/s/impact"), headers=self.headers())
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.headers["Cache-Control"],"no-store")
+        self.assertEqual(r.json(), {"event_id":"s","affected_event_ids":["a","b","z"],
+                                    "affected_count":3,"basis":"declared_dependencies"})
+        leaf = self.client.get(self.path(tail="/z/impact"), headers=self.headers())
+        self.assertEqual(leaf.json()["affected_event_ids"], [])
+        self.assert_error(self.client.get(self.path(tail="/missing/impact"),headers=self.headers()),404,"not_found")
+
+    def test_A18_impact_bound_no_partial_result(self):
+        graph = self.store.graph(self.owner,self.sid)
+        graph.add(ProvenanceEvent("s",EventKind.SOURCE))
+        for i in range(MAX_IMPACT_EVENTS):
+            graph.add(ProvenanceEvent(f"n{i:04}",EventKind.TOOL,("s",)))
+        self.assertEqual(self.client.get(self.path(tail="/s/impact"),headers=self.headers()).json()["affected_count"],MAX_IMPACT_EVENTS)
+        graph.add(ProvenanceEvent("overflow",EventKind.TOOL,("s",)))
+        self.assert_error(self.client.get(self.path(tail="/s/impact"),headers=self.headers()),422,"impact_limit_exceeded")
+
+    def test_A19_impact_timeout_is_sanitized(self):
+        graph = self.store.graph(self.owner,self.sid)
+        with patch.object(graph,"descendant_ids",side_effect=ImpactAnalysisTimeout("synthetic-private-marker")):
+            r = self.client.get(self.path(tail="/s/impact"),headers=self.headers())
+            self.assert_error(r,503,"impact_timeout")
+            self.assertNotIn("synthetic-private-marker",r.text)
 
 
 if __name__ == "__main__":

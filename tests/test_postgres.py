@@ -135,6 +135,7 @@ class PostgresAcceptanceTests(unittest.TestCase):
             ProvenanceEvent("tool-restart", EventKind.TOOL, ("agent-restart",)),
         )
         self.assertEqual(graph.source_ids("tool-restart"), ("source-restart",))
+        self.assertEqual(graph.descendant_ids("source-restart"), ("agent-restart", "tool-restart"))
         self.assertEqual(graph.ancestor_ids("tool-restart"), ("agent-restart", "source-restart"))
         self.assertEqual(self.snapshot(session)[0][3], 4)
 

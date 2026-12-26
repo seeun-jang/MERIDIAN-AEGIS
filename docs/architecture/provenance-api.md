@@ -1,9 +1,9 @@
-# Phase 3A — Private provenance ingestion and query API
+# Phases 3A and 3B-1 — Private provenance ingestion and query API
 
 ## Purpose and boundary
 
 This API accepts **explicitly declared metadata-only event dependencies** and reads
-lineage from the existing PostgreSQL provenance store. It is a building block
+lineage and declared downstream impact from the existing PostgreSQL provenance store. It is a building block
 for security intelligence, incident investigation and later risk propagation,
 not a runtime tool authorization gateway or an automatic detector of semantic
 information flow.
@@ -14,7 +14,7 @@ flowchart LR
     B --> C[Credential digest to agent UUID]
     C --> D[Session-scoped store]
     D --> E[(Restricted PostgreSQL functions)]
-    E --> F[Event and ancestor/source IDs]
+    E --> F[Event and ancestor/source/impact IDs]
     B -->|Sanitized error| G[Client]
     F --> G
 ```
@@ -34,6 +34,7 @@ trusted provisioning operations, not public HTTP endpoints.
 | GET | `/v1/sessions/{session_id}/events/{event_id}` | 200, event metadata |
 | GET | `/v1/sessions/{session_id}/events/{event_id}/ancestors` | 200, event ID and unique transitive ancestor IDs |
 | GET | `/v1/sessions/{session_id}/events/{event_id}/sources` | 200, event ID and reachable source IDs |
+| GET | `/v1/sessions/{session_id}/events/{event_id}/impact` | 200, bounded downstream impact set |
 
 `session_id` is a UUID. Event IDs are opaque 1–128 character identifiers matching
 the existing engine's allowed alphabet. A POST accepts JSON only:
@@ -50,6 +51,28 @@ accepted event ID/kind and sorted parent IDs; ancestor and source replies
 contain `ancestor_ids` or `source_ids` respectively. Arrays are unique and
 lexically sorted by the PostgreSQL adapter. A source is its own reachable source
 but not its own ancestor.
+
+### Downstream impact (Phase 3B-1)
+
+Starting from a registered event, follow parent-to-child edges transitively
+in the same owned session. Return a unique, lexically sorted set excluding the
+seed; a leaf yields an empty array. For example:
+
+```json
+{"event_id":"document-1","affected_event_ids":["agent-1","tool-1"],"affected_count":2,"basis":"declared_dependencies"}
+```
+
+The result represents potential impact through recorded edges, not verified
+causality, a contamination verdict, a risk score, or an authorization decision.
+The operation is read-only, including for closed sessions. The in-memory graph
+maintains a reverse adjacency index; PostgreSQL reuses the existing
+session/parent index and deduplicates recursive node IDs. Migration 002 adds a
+restricted function, without changing migration 001 or the stored relations.
+At most 1,000 distinct descendants are returned. Larger sets fail rather than
+return a truncated answer; the PostgreSQL adapter also sets a 5-second
+transaction-local statement timeout for this query. The response cap does not
+guarantee bounded database work or end-to-end HTTP latency. No cross-session
+traversal or automatic risk detection is attempted.
 
 Every route uses authenticated agent context, not a request-body agent ID.
 Ownership is enforced by the existing database functions. A closed session
@@ -72,8 +95,10 @@ validation inputs or raw storage error text are returned.
 | 413 | `payload_too_large` | POST body exceeds 32 KiB |
 | 415 | `unsupported_media_type` | Non-JSON or compressed content |
 | 422 | `invalid_request` / `invalid_reference` | Invalid metadata/path or dependency |
+| 422 | `impact_limit_exceeded` | More than 1,000 downstream events; no partial result |
 | 431 | `request_too_large` | Excessive request envelope |
 | 503 | `storage_unavailable` | Unexpected storage failure |
+| 503 | `impact_timeout` | Downstream query canceled by the database; no partial result |
 
 POST permits at most 128 parent IDs and rejects duplicate JSON keys and unknown
 fields. Credentials are accepted only via the Authorization header; no cookies,
@@ -83,7 +108,7 @@ replace server/proxy transport limits.
 
 ## Private development startup
 
-1. Create an isolated PostgreSQL 17 database, apply migration 001 through a
+1. Create an isolated PostgreSQL 17 database, apply migrations 001 and 002 in order through a
    trusted owner, and provision a non-owner login with membership in
    `aegis_runtime` and no additional privileges. Use synthetic data only.
 2. Provision agent and session UUIDs with the existing trusted adapter.
@@ -104,7 +129,7 @@ The server is intentionally loopback-only. Token rotation requires replacement
 configuration and service restart. Use a restricted runtime DSN with connection
 and statement timeouts. Do not expose this prototype to the internet. Before
 remote deployment, add TLS, an operational identity/rotation lifecycle, reverse
-proxy limits, resource quotas, response bounds for large lineage graphs,
+proxy limits, resource quotas, response bounds for large ancestor/source graphs,
 observability and a complete threat review. The DB login is a trusted service
 credential that can supply any agent UUID; direct DB access must stay private.
 
@@ -116,7 +141,7 @@ python -m unittest discover -s tests -p test_api.py -v
 python scripts/run_postgres_tests.py
 ```
 
-The ASGI contract tests use a deterministic synthetic store only. H01–H05 use
+The ASGI contract tests use a deterministic synthetic store only. H01–H09 use
 the real restricted PostgreSQL adapter and isolated fixture; P01–P16 continue
 to validate storage and constraints. Docker CI must pass separately. If Docker is unavailable, the optional native
 fixture uses trusted local PostgreSQL 17 executables, a temporary randomly

@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 import re
 
+from .errors import ImpactLimitExceeded
+
+MAX_IMPACT_EVENTS = 1000
+
 
 class EventKind(StrEnum):
     """Source data or a derived agent/tool event."""
@@ -49,6 +53,7 @@ class ProvenanceGraph:
 
     def __init__(self) -> None:
         self._events: dict[str, ProvenanceEvent] = {}
+        self._children: dict[str, set[str]] = {}
 
     def add(self, event: ProvenanceEvent) -> None:
         """Register a new event, rejecting invalid references without mutation."""
@@ -61,6 +66,9 @@ class ProvenanceGraph:
             raise ValueError(f"unknown parent IDs: {', '.join(missing)}")
         # Requiring registered parents and immutable events prevents cycles.
         self._events[event.event_id] = event
+        self._children[event.event_id] = set()
+        for parent in event.parent_ids:
+            self._children[parent].add(event.event_id)
 
     def get(self, event_id: str) -> ProvenanceEvent:
         """Retrieve a registered event, raising KeyError for unknown IDs."""
@@ -87,3 +95,21 @@ class ProvenanceGraph:
             for ancestor in self.ancestor_ids(event_id)
             if self.get(ancestor).kind is EventKind.SOURCE
         )
+
+    def descendant_ids(self, event_id: str) -> tuple[str, ...]:
+        """Return the complete declared downstream set, excluding the seed.
+
+        Fail rather than report a misleading partial set above the bound.
+        """
+        self.get(event_id)
+        pending = [event_id]
+        seen: set[str] = {event_id}
+        while pending:
+            for child in self._children[pending.pop()]:
+                if child not in seen:
+                    seen.add(child)
+                    if len(seen) - 1 > MAX_IMPACT_EVENTS:
+                        raise ImpactLimitExceeded("impact limit exceeded")
+                    pending.append(child)
+        seen.remove(event_id)
+        return tuple(sorted(seen))

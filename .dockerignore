@@ -10,6 +10,7 @@
 !database
 !database/migrations
 !database/migrations/001_provenance.sql
+!database/migrations/002_impact.sql
 !scripts
 !scripts/postgres_test_setup.py
 !tests

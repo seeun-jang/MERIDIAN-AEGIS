@@ -6,8 +6,10 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import IsolationLevel
 
-from .errors import EventConflict, InvalidEventReference
-from .provenance import EventKind, ProvenanceEvent, _validate_id
+from .errors import EventConflict, InvalidEventReference, ImpactLimitExceeded, ImpactAnalysisTimeout
+from .provenance import EventKind, ProvenanceEvent, _validate_id, MAX_IMPACT_EVENTS
+
+IMPACT_STATEMENT_TIMEOUT_MS = 5000
 
 
 class PostgresProvenanceStore:
@@ -21,12 +23,15 @@ class PostgresProvenanceStore:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
 
-    def _execute(self, sql: str, params: Sequence[object]) -> list[tuple]:
+    def _execute(self, sql: str, params: Sequence[object], *, statement_timeout_ms: int | None = None) -> list[tuple]:
         # Fixed SQL statements and bound values only. Context-manager exit commits
         # on success and rolls back on any exception, including a failed commit.
         with psycopg.connect(self._dsn) as conn:
             conn.isolation_level = IsolationLevel.READ_COMMITTED
             with conn.cursor() as cur:
+                if statement_timeout_ms is not None:
+                    cur.execute("SELECT set_config('statement_timeout', %s, true)",
+                                (f"{statement_timeout_ms}ms",))
                 cur.execute(sql, params)
                 return cur.fetchall()
 
@@ -126,10 +131,11 @@ class PostgresProvenanceGraph:
             error = InvalidEventReference if exc.sqlstate == "22023" else EventConflict
             raise error(messages[exc.sqlstate]) from None
 
-    def _read(self, sql: str, event_id: str) -> list[tuple]:
+    def _read(self, sql: str, event_id: str, *, statement_timeout_ms: int | None = None) -> list[tuple]:
         _validate_id(event_id)
         try:
-            return self._store._execute(sql, (self._agent_id, self._session_id, event_id))
+            return self._store._execute(sql, (self._agent_id, self._session_id, event_id),
+                                        statement_timeout_ms=statement_timeout_ms)
         except psycopg.errors.InsufficientPrivilege:
             raise PermissionError("session unavailable") from None
         except psycopg.errors.NoDataFound:
@@ -159,3 +165,19 @@ class PostgresProvenanceGraph:
                 event_id,
             )
         ))
+
+    def descendant_ids(self, event_id: str) -> tuple[str, ...]:
+        try:
+            rows = self._read(
+                "SELECT * FROM aegis.descendant_ids(%s::uuid, %s::uuid, %s::text)",
+                event_id, statement_timeout_ms=IMPACT_STATEMENT_TIMEOUT_MS,
+            )
+        except psycopg.errors.QueryCanceled:
+            raise ImpactAnalysisTimeout("impact analysis timed out") from None
+        except psycopg.Error as exc:
+            if exc.sqlstate == "P1001":
+                raise ImpactLimitExceeded("impact limit exceeded") from None
+            raise
+        if len(rows) > MAX_IMPACT_EVENTS:
+            raise ImpactLimitExceeded("impact limit exceeded")
+        return tuple(sorted(row[0] for row in rows))
