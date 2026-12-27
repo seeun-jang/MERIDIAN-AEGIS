@@ -43,7 +43,7 @@ def setup() -> None:
             raise RuntimeError("Fixture requires a new isolated PostgreSQL 17 aegis_test database")
         if conn.execute("SELECT to_regnamespace('aegis')").fetchone()[0] is not None:
             raise RuntimeError("Aegis schema already exists; refusing to overwrite it")
-        for name in ("001_provenance.sql", "002_impact.sql"):
+        for name in ("001_provenance.sql", "002_impact.sql", "003_risk_reachability.sql"):
             conn.execute((migrations / name).read_text(encoding="utf-8"), prepare=False)
         conn.execute(
             sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "

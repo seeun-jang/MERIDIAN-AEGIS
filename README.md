@@ -4,7 +4,7 @@
 
 MERIDIAN-AEGIS is an early-stage public research and engineering project for understanding, evaluating, and controlling the security risks of AI agents. It focuses on what information an agent uses, where that information came from, how it influences subsequent actions, and which security policies govern those actions.
 
-**Status:** The in-memory provenance graph and Phase 2 PostgreSQL persistence passed the merged [Phase 2 main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51600479636) (17 unit and 16 database tests). Phase 3A private metadata-only ingestion and lineage queries passed [merged main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51750342686) (54 distinct tests). Phase 3B-1 adds bounded downstream impact analysis over declared dependencies; see the [API contract](docs/architecture/provenance-api.md) and latest journal for validation status. Risk scoring, policy simulation and the dashboard remain planned.
+**Status:** The in-memory provenance graph and Phase 2 PostgreSQL persistence passed the merged [Phase 2 main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51600479636) (17 unit and 16 database tests). Phase 3A private metadata-only ingestion and lineage queries passed [merged main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51750342686) (54 distinct tests). Phase 3B-1 bounded downstream impact passed [merged main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51953170472) (66 distinct tests). Phase 3B-2 adds request-scoped, deterministic risk-label propagation over declared dependencies; see the [API contract](docs/architecture/provenance-api.md) and latest journal for validation status. Risk scoring, historical policy simulation and the dashboard remain planned.
 
 ## The problem
 
@@ -17,8 +17,8 @@ AEGIS investigates whether explicit data provenance and context-aware policy dec
 | Capability | Goal | Status |
 | --- | --- | --- |
 | Provenance Tracking Engine | Track explicit source, agent, and tool event dependencies. | Verified in-memory graph and Phase 2 PostgreSQL persistence |
-| Private Provenance API | Authenticated metadata ingestion and source/ancestor/impact queries with session isolation. | Phase 3A verified; Phase 3B-1 adds impact lookup |
-| Risk Propagation Graph | Explore which downstream events could be affected by a selected event. | Phase 3B-1 declared downstream traversal; risk labels and scoring planned |
+| Private Provenance API | Authenticated metadata ingestion and source/ancestor/impact/risk queries with session isolation. | Phases 3A and 3B-1 verified; Phase 3B-2 adds risk analysis |
+| Risk Propagation Graph | Trace analyst-supplied risk labels and originating events through declared dependencies. | Phase 3B-2 deterministic label union; scoring and automatic detection not implemented |
 | Historical Policy Simulation | Evaluate recorded events against role, resource, source context, and candidate deterministic policies. | Planned |
 | Security Audit & Incident Timeline | Reconstruct recorded events and explain simulated policy decisions. | Planned |
 | Security Benchmark Lab | Compare protection approaches with controlled synthetic workloads. | Planned |
@@ -35,7 +35,7 @@ These are research goals, not claims of proven superiority or novelty. Prior-art
 
 ## Architecture direction
 
-The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph and Phase 2 PostgreSQL persistence are verified; Phase 3A adds the private ingestion/query boundary; Phase 3B-1 adds read-only downstream impact queries.
+The intended MVP is a modular backend with a separate dashboard. The diagram is a design proposal. The in-memory graph and Phase 2 PostgreSQL persistence are verified; Phase 3A adds the private ingestion/query boundary; Phase 3B-1 adds read-only downstream impact queries; Phase 3B-2 adds a bounded multi-origin label analysis.
 
 ![MERIDIAN-AEGIS architecture overview: event ingestion, provenance graph, risk context, historical policy simulation, simulated outcomes, analysis audit, dashboard, and policy simulation benchmarks.](docs/architecture/architecture-overview.png)
 
@@ -62,9 +62,9 @@ python -m unittest discover -s tests -v
 python scripts/run_postgres_tests.py
 ```
 
-The first command runs the dependency-free tests, plus API contract tests if their dependencies are installed; it skips database-only tests outside the isolated harness. The second command builds an isolated test image, applies the migration, checks persistence after a real database restart, executes the database tests, and removes only its randomly named test project. A nonzero exit is a failed or blocked run; do not treat it as a pass. If Docker is unavailable, the [optional native fixture](docs/architecture/provenance-api.md#validation) executes the same integration suite with a trusted local PostgreSQL 17 installation, but does not verify Docker CI. Do not use production credentials or data.
+The first command runs the dependency-free tests, plus API contract tests if their dependencies are installed; it skips database-only tests outside the isolated harness. The second command builds an isolated test image, applies the ordered migrations, checks persistence after a real database restart, executes the database tests, and removes only its randomly named test project. A nonzero exit is a failed or blocked run; do not treat it as a pass. If Docker is unavailable, the [optional native fixture](docs/architecture/provenance-api.md#validation) executes the same integration suite with a trusted local PostgreSQL 17 installation, but does not verify Docker CI. Do not use production credentials or data.
 
-For an existing isolated PostgreSQL deployment, a trusted migration owner can apply the SQL once using `psql` with `ON_ERROR_STOP=1`. Provision a dedicated restricted login with membership in `aegis_runtime`; the login must not own schema or tables. Use a secret-managed DSN at application runtime. No production-ready deployment is provided.
+For an existing isolated PostgreSQL deployment, a trusted migration owner can apply unapplied migrations 001, 002, and 003 (in order) once using `psql` with `ON_ERROR_STOP=1`. Provision a dedicated restricted login with membership in `aegis_runtime`; the login must not own schema or tables. Use a secret-managed DSN at application runtime. No production-ready deployment is provided.
 
 ```python
 import os
@@ -82,11 +82,36 @@ assert graph.source_ids("tool-1") == ("document-1",)
 
 This database example requires a migrated database and installed `requirements-db.txt`; it is not a substitute for the integration suite. Persist the agent/session IDs in an authorized application context to reopen the same graph later. Duplicate registration and event IDs are conflicts, not upserts. Parent order is represented as a set and returned in lexical order.
 
-## Private provenance API (Phases 3A and 3B-1)
+## Private provenance API (Phases 3A and 3B)
 
-The API provides event registration and event, ancestor, source, and downstream impact lookup for an authenticated agent in an owned session. It stores only opaque metadata, does not accept raw prompts, and returns a common sanitized error contract. The [API contract and private startup guide](docs/architecture/provenance-api.md) describes setup, security boundaries, limits and exact validation commands. No public deployment is provided.
+The API provides event registration and event, ancestor, source, downstream impact lookup, and read-only risk scenarios for an authenticated agent in an owned session. It stores only opaque metadata, does not accept raw prompts, and returns a common sanitized error contract. The [API contract and private startup guide](docs/architecture/provenance-api.md) describes setup, security boundaries, limits and exact validation commands. No public deployment is provided.
 
 [Migration 002](database/migrations/002_impact.sql) adds a restricted reverse-traversal function without modifying migration 001. The impact endpoint returns unique downstream event IDs (excluding the seed), their count, and the declared-dependency basis. It rejects sets larger than 1,000 events and applies a five-second PostgreSQL statement timeout; it never returns a partial impact set. This is potential declared impact, not confirmed contamination.
+
+### Risk scenarios (Phase 3B-2)
+
+Supply one to sixteen explicit event/label pairs to the read-only risk-analysis
+endpoint. Labels are unioned along recorded dependencies, including the seed
+events themselves. Results retain each origin, distinguish direct labels, and
+are deterministic. Missing seeds or oversized scenarios fail as a whole.
+Migration 003 provides a single ownership-checked PostgreSQL snapshot; a
+scenario can contain at most 1,000 distinct events including its seeds. No
+labels are persisted and no attack is detected or blocked by this operation.
+
+```python
+from backend.aegis import EventKind, ProvenanceEvent, ProvenanceGraph
+from backend.aegis.risk import RiskLabel, RiskSeed, analyze_risk
+
+graph = ProvenanceGraph()
+graph.add(ProvenanceEvent("doc-1", EventKind.SOURCE))
+graph.add(ProvenanceEvent("tool-1", EventKind.TOOL, ("doc-1",)))
+result = analyze_risk(graph, (RiskSeed("doc-1", RiskLabel.UNTRUSTED_INPUT),))
+assert result["event_count"] == 2
+assert result["events"][1]["labels"][0]["origin_event_ids"] == ["doc-1"]
+```
+
+See the [risk scenario contract](docs/architecture/provenance-api.md#risk-label-scenarios-phase-3b-2)
+for request/response details and limitations.
 
 ## Quick start
 
@@ -119,7 +144,7 @@ The graph rejects duplicate event IDs, unknown parent references, sources with p
 
 - Events represent explicitly declared dependencies, not verified semantic information flow. The underlying graph does not authenticate event producers; the private API authenticates configured agent credentials, not the truth of their declarations.
 - The in-memory backend is process-local and not thread-safe. Phase 2 PostgreSQL storage passed the isolated restart and persistence acceptance tests. Never use sensitive values as identifiers.
-- The HTTP API is private development infrastructure; no tool execution, risk scoring, policy enforcement, or verified security effectiveness yet.
+- The HTTP API is private development infrastructure; no tool execution, risk scoring, policy enforcement, or verified security effectiveness yet. Risk labels are caller-supplied hypotheses, not observed semantic information flow.
 - Security experiments will use synthetic data and isolated test environments, not real credentials or unauthorized systems.
 
 ## Research and evaluation
@@ -135,9 +160,10 @@ The intended evaluation compares an unprotected baseline, a static-policy baseli
 | 1 | Provenance prototype, requirements, threat model, and architecture decisions |
 | 2 | Database schema and persistence (verified) |
 | 3A | Private event ingestion / lineage API (verified) |
-| 3B-1 | Bounded downstream impact queries over declared dependencies |
-| 3B | Risk graph, deterministic historical policy simulation, and decision audit |
-| 4 | Dashboard and historical policy simulation |
+| 3B-1 | Bounded downstream impact (verified) |
+| 3B-2 | Deterministic, request-scoped risk label propagation |
+| 3C | Historical policy simulation and decision audit |
+| 4 | Security dashboard and incident timeline |
 | 5 | Comparative benchmarks, integration tests, deployment, and technical report |
 
 The scope and sequencing may change following research and design review.
@@ -150,5 +176,6 @@ See the [development journal](docs/devlog/README.md) for dated engineering incre
 - [2026-12-24 — PostgreSQL persistence implementation](docs/devlog/2026-12-24.md)
 - [2026-12-25 — Private provenance API](docs/devlog/2026-12-25.md)
 - [2026-12-26 — Downstream impact analysis](docs/devlog/2026-12-26.md)
+- [2026-12-27 — Multi-origin risk label propagation](docs/devlog/2026-12-27.md)
 
 Development follows small, tested changes on working branches, followed by review and merge. Public documentation is in English; commit messages describe why the change was made, what changed, how it was verified, and remaining limitations.

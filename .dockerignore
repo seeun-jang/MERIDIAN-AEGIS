@@ -11,6 +11,7 @@
 !database/migrations
 !database/migrations/001_provenance.sql
 !database/migrations/002_impact.sql
+!database/migrations/003_risk_reachability.sql
 !scripts
 !scripts/postgres_test_setup.py
 !tests

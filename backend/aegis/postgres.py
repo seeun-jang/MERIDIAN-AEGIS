@@ -7,7 +7,7 @@ import psycopg
 from psycopg import IsolationLevel
 
 from .errors import EventConflict, InvalidEventReference, ImpactLimitExceeded, ImpactAnalysisTimeout
-from .provenance import EventKind, ProvenanceEvent, _validate_id, MAX_IMPACT_EVENTS
+from .provenance import EventKind, ProvenanceEvent, _validate_id, MAX_IMPACT_EVENTS, MAX_RISK_SEEDS, validate_risk_seed_ids
 
 IMPACT_STATEMENT_TIMEOUT_MS = 5000
 
@@ -181,3 +181,30 @@ class PostgresProvenanceGraph:
         if len(rows) > MAX_IMPACT_EVENTS:
             raise ImpactLimitExceeded("impact limit exceeded")
         return tuple(sorted(row[0] for row in rows))
+
+    def risk_reachability(self, seed_ids: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+        """One bounded, ownership-checked database snapshot for all origins."""
+        validate_risk_seed_ids(seed_ids)
+        try:
+            rows = self._store._execute(
+                "SELECT * FROM aegis.risk_reachability(%s::uuid, %s::uuid, %s::text[])",
+                (self._agent_id, self._session_id, list(seed_ids)),
+                statement_timeout_ms=IMPACT_STATEMENT_TIMEOUT_MS,
+            )
+        except psycopg.errors.InsufficientPrivilege:
+            raise PermissionError("session unavailable") from None
+        except psycopg.errors.NoDataFound:
+            raise KeyError("event unavailable") from None
+        except psycopg.errors.QueryCanceled:
+            raise ImpactAnalysisTimeout("risk analysis timed out") from None
+        except psycopg.Error as exc:
+            if exc.sqlstate == "P1001":
+                raise ImpactLimitExceeded("risk scenario limit exceeded") from None
+            if exc.sqlstate == "22023":
+                raise InvalidEventReference("invalid risk seed IDs") from None
+            raise
+        if len(rows) > MAX_RISK_SEEDS * MAX_IMPACT_EVENTS:
+            raise ImpactLimitExceeded("risk scenario limit exceeded")
+        if len({event for _, event in rows}) > MAX_IMPACT_EVENTS:
+            raise ImpactLimitExceeded("risk scenario limit exceeded")
+        return tuple(sorted(rows))

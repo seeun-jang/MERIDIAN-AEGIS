@@ -23,7 +23,8 @@ from starlette.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
 from .errors import EventConflict, InvalidEventReference, ImpactLimitExceeded, ImpactAnalysisTimeout
-from .provenance import EventKind, ProvenanceEvent, _validate_id
+from .provenance import EventKind, ProvenanceEvent, _validate_id, MAX_RISK_SEEDS
+from .risk import RiskLabel, RiskSeed, analyze_risk, validate_seeds
 
 
 MAX_BODY_BYTES = 32768
@@ -39,6 +40,7 @@ class Graph(Protocol):
     def ancestor_ids(self, event_id: str) -> tuple[str, ...]: ...
     def source_ids(self, event_id: str) -> tuple[str, ...]: ...
     def descendant_ids(self, event_id: str) -> tuple[str, ...]: ...
+    def risk_reachability(self, seed_ids: tuple[str, ...]) -> tuple[tuple[str, str], ...]: ...
 
 
 class Store(Protocol):
@@ -54,6 +56,24 @@ class EventInput(BaseModel):
 
     def as_event(self) -> ProvenanceEvent:
         return ProvenanceEvent(self.event_id, EventKind(self.kind), tuple(self.parent_ids))
+
+
+class RiskSeedInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    event_id: EventID
+    label: Literal["untrusted_input", "suspected_injection", "review_required"]
+
+
+class RiskInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    seeds: list[RiskSeedInput] = Field(min_length=1, max_length=MAX_RISK_SEEDS)
+
+    def as_seeds(self) -> tuple[RiskSeed, ...]:
+        seeds = tuple(RiskSeed(s.event_id, RiskLabel(s.label)) for s in self.seeds)
+        validate_seeds(seeds)
+        return seeds
 
 
 class ApiError(Exception):
@@ -159,7 +179,7 @@ def create_app(store: Store, credentials: Mapping[str, UUID]) -> FastAPI:
                     return agent
         raise ApiError(401, "unauthorized", "Authentication required.")
 
-    async def read_event(request: Request) -> ProvenanceEvent:
+    async def read_json(request: Request):
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise ApiError(415, "unsupported_media_type", "Expected application/json.")
         if request.headers.get("content-encoding", "identity").lower() != "identity":
@@ -178,9 +198,22 @@ def create_app(store: Store, credentials: Mapping[str, UUID]) -> FastAPI:
                 body.extend(chunk)
             if size is not None and len(body) != int(size):
                 raise invalid_request()
-            data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
-            return EventInput.model_validate(data).as_event()
+            return json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
         except (UnicodeError, ValueError, ValidationError, RecursionError, ClientDisconnect):
+            raise invalid_request() from None
+
+    async def read_event(request: Request) -> ProvenanceEvent:
+        data = await read_json(request)
+        try:
+            return EventInput.model_validate(data).as_event()
+        except (ValueError, ValidationError):
+            raise invalid_request() from None
+
+    async def read_risk(request: Request) -> tuple[RiskSeed, ...]:
+        data = await read_json(request)
+        try:
+            return RiskInput.model_validate(data).as_seeds()
+        except (ValueError, ValidationError):
             raise invalid_request() from None
 
     def call_graph(agent_id: UUID, session_id: UUID, action: str, value):
@@ -189,6 +222,8 @@ def create_app(store: Store, credentials: Mapping[str, UUID]) -> FastAPI:
             if action == "add":
                 graph.add(value)
                 return value
+            if action == "risk":
+                return analyze_risk(graph, value)
             _validate_id(value)
             if action == "get":
                 return graph.get(value)
@@ -255,6 +290,11 @@ def create_app(store: Store, credentials: Mapping[str, UUID]) -> FastAPI:
         affected = call_graph(agent_id, session_id, "impact", event_id)
         return response({"event_id": event_id, "affected_event_ids": list(affected),
                          "affected_count": len(affected), "basis": "declared_dependencies"})
+
+    @app.post("/v1/sessions/{session_id}/risk-analysis")
+    async def risk_analysis(session_id: UUID, request: Request, agent_id: UUID = Depends(authenticate)):
+        seeds = await read_risk(request)
+        return response(await run_in_threadpool(call_graph, agent_id, session_id, "risk", seeds))
 
     return app
 

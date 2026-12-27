@@ -169,3 +169,106 @@ class PostgresAPIIntegrationTests(unittest.TestCase):
             self.assertFalse(public_execute)
         with psycopg.connect(fixture_dsn()) as conn:
             self.assertTrue(conn.execute("SELECT has_function_privilege(current_user,'aegis.descendant_ids(uuid,uuid,text)','EXECUTE')").fetchone()[0])
+
+    def risk(self, seeds, sid=None, token=None):
+        return self.client.post(f"/v1/sessions/{sid or self.sid}/risk-analysis",
+                                headers=self.headers(token), json={"seeds": seeds})
+
+    def test_H10_risk_matches_in_memory_closed_session(self):
+        from backend.aegis.provenance import ProvenanceEvent, ProvenanceGraph, EventKind
+        from backend.aegis.risk import RiskSeed, RiskLabel, analyze_risk
+        g = ProvenanceGraph()
+        for event,kind,parents in [("s","source",[]),("x","source",[]),
+                                   ("a","agent",["s"]),("b","agent",["x","s"]),
+                                   ("t","tool",["a","b"])]:
+            self.assertEqual(self.add(event,kind,parents).status_code,201)
+            g.add(ProvenanceEvent(event,EventKind(kind),tuple(parents)))
+        self.assertEqual(self.add("s",sid=self.sid2).status_code,201)
+        self.assertEqual(self.add("other","tool",["s"],sid=self.sid2).status_code,201)
+        self.store.close_session(self.owner,self.sid)
+        saved = self.snapshot(self.sid)
+        seeds=[{"event_id":"s","label":"untrusted_input"},
+               {"event_id":"x","label":"suspected_injection"},
+               {"event_id":"b","label":"untrusted_input"}]
+        r=self.risk(seeds)
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json(),analyze_risk(g,tuple(RiskSeed(s["event_id"],RiskLabel(s["label"])) for s in seeds)))
+        self.assertEqual(self.snapshot(self.sid),saved)
+
+    def test_H11_risk_foreign_missing_and_atomic_failure(self):
+        self.assertEqual(self.add("s").status_code,201)
+        self.assertEqual(self.add("private",sid=self.foreign,token=self.other_token).status_code,201)
+        seeds=[{"event_id":"private","label":"review_required"}]
+        r=self.risk(seeds,self.foreign)
+        self.assertEqual(r.status_code,404)
+        self.assertEqual(r.json(),self.risk(seeds,uuid4()).json())
+        self.assertEqual(r.json(),self.risk(seeds).json())
+        saved=self.snapshot(self.sid)
+        both=seeds+[{"event_id":"s","label":"untrusted_input"}]
+        self.assertEqual(self.risk(both).status_code,404)
+        self.assertEqual(self.snapshot(self.sid),saved)
+        self.assertEqual(self.risk(seeds,self.foreign,self.other_token).status_code,200)
+
+    def test_H12_risk_global_limit_and_overflow(self):
+        for root in ("x","y"):
+            self.assertEqual(self.add(root).status_code,201)
+        statement="SELECT aegis.append_event(%s::uuid,%s::uuid,%s::text,%s::text,%s::text[])"
+        with psycopg.connect(fixture_dsn()) as conn:
+            for i in range(MAX_IMPACT_EVENTS-2):
+                conn.execute(statement,(self.owner,self.sid,f"n{i:04}","tool",["x" if i%2 else "y"]))
+        seeds=[{"event_id":x,"label":"review_required"} for x in ("x","y")]
+        result=self.risk(seeds)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json()["event_count"],MAX_IMPACT_EVENTS)
+        self.assertEqual(self.add("overflow","tool",["x"]).status_code,201)
+        saved=self.snapshot(self.sid)
+        r=self.risk(seeds)
+        self.assertEqual(r.status_code,422)
+        self.assertEqual(r.json()["error"]["code"],"impact_limit_exceeded")
+        self.assertEqual(set(r.json()),{"error"})
+        self.assertEqual(self.snapshot(self.sid),saved)
+        self.assertEqual(self.risk(seeds[:1]).status_code,200)
+
+    def test_H13_risk_timeout_then_recovery(self):
+        self.assertEqual(self.add("s").status_code,201)
+        seeds=[{"event_id":"s","label":"review_required"}]
+        with psycopg.connect(fixture_dsn(admin=True)) as conn:
+            conn.execute("LOCK TABLE aegis.event_dependencies IN ACCESS EXCLUSIVE MODE")
+            r=self.risk(seeds)
+            self.assertEqual(r.status_code,503)
+            self.assertEqual(r.json()["error"]["code"],"impact_timeout")
+            self.assertEqual(set(r.json()),{"error"})
+        self.assertEqual(self.risk(seeds).status_code,200)
+
+    def test_H14_risk_function_permissions_and_stable(self):
+        with psycopg.connect(fixture_dsn(admin=True)) as conn:
+            public_execute, volatility, security_definer = conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) "
+                "a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'), p.provolatile, p.prosecdef "
+                "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+                "WHERE n.nspname='aegis' AND p.proname='risk_reachability'"
+            ).fetchone()
+            self.assertFalse(public_execute)
+            self.assertEqual(volatility,b"s" if isinstance(volatility,bytes) else "s")
+            self.assertTrue(security_definer)
+        with psycopg.connect(fixture_dsn()) as conn:
+            self.assertTrue(conn.execute("SELECT has_function_privilege(current_user,'aegis.risk_reachability(uuid,uuid,text[])','EXECUTE')").fetchone()[0])
+        self.assertEqual(self.add("s").status_code,201)
+        for bad in ([],["s","s"],[None],["bad id"],["s"]*17):
+            with psycopg.connect(fixture_dsn()) as conn:
+                with self.assertRaises(psycopg.errors.InvalidParameterValue):
+                    conn.execute("SELECT * FROM aegis.risk_reachability(%s::uuid,%s::uuid,%s::text[])",(self.owner,self.sid,bad))
+
+    def test_H15_risk_read_snapshot_excludes_uncommitted_event(self):
+        self.assertEqual(self.add("s").status_code,201)
+        seeds=[{"event_id":"s","label":"review_required"}]
+        with psycopg.connect(fixture_dsn()) as writer:
+            writer.execute("SELECT aegis.append_event(%s::uuid,%s::uuid,%s::text,%s::text,%s::text[])",
+                           (self.owner,self.sid,"pending","tool",["s"]))
+            r=self.risk(seeds)
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json()["event_count"],1)
+            writer.commit()
+        r=self.risk(seeds)
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()["event_count"],2)

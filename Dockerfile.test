@@ -8,6 +8,7 @@ RUN python -m pip install --no-cache-dir -r requirements-api-test.txt \
 COPY backend/ backend/
 COPY database/migrations/001_provenance.sql database/migrations/001_provenance.sql
 COPY database/migrations/002_impact.sql database/migrations/002_impact.sql
+COPY database/migrations/003_risk_reachability.sql database/migrations/003_risk_reachability.sql
 COPY scripts/postgres_test_setup.py scripts/postgres_test_setup.py
 COPY tests/ tests/
 USER tester
