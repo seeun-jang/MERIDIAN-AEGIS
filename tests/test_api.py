@@ -179,7 +179,7 @@ class APIContractTests(unittest.TestCase):
                 self.assert_error(r, 503,"storage_unavailable")
                 self.assertNotIn("synthetic-private-marker", r.text)
 
-    def test_A13_only_five_routes_no_query(self):
+    def test_A13_no_public_schema_or_query(self):
         self.assert_error(self.client.get("/docs"), 404, "not_found")
         self.assert_error(self.client.get("/openapi.json"), 404, "not_found")
         self.assert_error(self.client.delete(self.path(tail="/s")), 405, "method_not_allowed")
@@ -235,6 +235,76 @@ class APIContractTests(unittest.TestCase):
             r = self.client.get(self.path(tail="/s/impact"),headers=self.headers())
             self.assert_error(r,503,"impact_timeout")
             self.assertNotIn("synthetic-private-marker",r.text)
+
+
+    def risk(self, seeds, sid=None, token=None):
+        return self.client.post(f"/v1/sessions/{sid or self.sid}/risk-analysis",
+                                headers=self.headers(token), json={"seeds": seeds})
+
+    def test_A20_risk_contract_read_only(self):
+        for name, kind, parents in [("s", "source", []), ("x", "source", []),
+                                    ("t", "tool", ["s", "x"])]:
+            self.assertEqual(self.add(name, kind, parents).status_code, 201)
+        seeds = [{"event_id":"s","label":"untrusted_input"},
+                 {"event_id":"x","label":"suspected_injection"}]
+        r = self.risk(seeds)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["Cache-Control"], "no-store")
+        result = r.json()
+        self.assertEqual(result["event_count"], 3)
+        self.assertEqual(result["basis"], "declared_dependencies")
+        self.assertEqual(result, self.risk(seeds[::-1]).json())
+        self.assertEqual(result["events"][1], {"event_id":"t", "labels":[
+            {"label":"suspected_injection","origin_event_ids":["x"],"direct":False},
+            {"label":"untrusted_input","origin_event_ids":["s"],"direct":False}]})
+        self.assertEqual(self.client.get(self.path(tail="/t"),headers=self.headers()).json()["parent_ids"],["s","x"])
+
+    def test_A21_risk_access_isolation(self):
+        self.assertEqual(self.add("private",sid=self.foreign,token=self.other_token).status_code,201)
+        seeds = [{"event_id":"private","label":"review_required"}]
+        path = f"/v1/sessions/{self.foreign}/risk-analysis"
+        self.assert_error(self.client.post(path,json={"seeds":seeds}),401,"unauthorized")
+        forbidden = self.risk(seeds,self.foreign)
+        self.assert_error(forbidden,404,"not_found")
+        self.assertEqual(forbidden.json(),self.risk(seeds,uuid4()).json())
+        self.assertEqual(forbidden.json(),self.risk(seeds).json())
+        self.assertEqual(self.risk(seeds,self.foreign,self.other_token).status_code,200)
+
+    def test_A22_risk_invalid_data_and_duplicate(self):
+        seed = {"event_id":"s","label":"review_required"}
+        for seeds in ([], [seed,seed], [seed]*17, [{"event_id":"s","label":"unknown"}],
+                      [{"event_id":"bad id","label":"review_required"}],
+                      [dict(seed,extra="synthetic marker")]):
+            self.assert_error(self.risk(seeds),422,"invalid_request")
+        path=f"/v1/sessions/{self.sid}/risk-analysis"
+        r=self.client.post(path,headers=self.headers(),json={"seeds":[seed],"agent_id":str(self.other)})
+        self.assert_error(r,422,"invalid_request")
+        self.assertNotIn(str(self.other),r.text)
+
+    def test_A23_risk_body_and_media_constraints(self):
+        path=f"/v1/sessions/{self.sid}/risk-analysis"
+        self.assert_error(self.client.post(path,headers=self.headers(),content="hello"),415,"unsupported_media_type")
+        headers={**self.headers(),"Content-Type":"application/json"}
+        self.assert_error(self.client.post(path,headers=headers,content=b'{"seeds":[],"seeds":[]}'),422,"invalid_request")
+        self.assert_error(self.client.post(path,headers=headers,content=b"x"*(MAX_BODY_BYTES+1)),413,"payload_too_large")
+
+    def test_A24_risk_missing_seed_no_partial(self):
+        self.assertEqual(self.add("s").status_code,201)
+        r=self.risk([{"event_id":"s","label":"review_required"},
+                     {"event_id":"missing","label":"untrusted_input"}])
+        self.assert_error(r,404,"not_found")
+
+    def test_A25_risk_bound_and_sanitized_timeout(self):
+        g=self.store.graph(self.owner,self.sid)
+        g.add(ProvenanceEvent("s",EventKind.SOURCE))
+        for i in range(MAX_IMPACT_EVENTS):
+            g.add(ProvenanceEvent(f"n{i:04}",EventKind.AGENT,("s",)))
+        seeds=[{"event_id":"s","label":"review_required"}]
+        self.assert_error(self.risk(seeds),422,"impact_limit_exceeded")
+        with patch.object(g,"risk_reachability",side_effect=ImpactAnalysisTimeout("sensitive synthetic")):
+            r=self.risk(seeds)
+            self.assert_error(r,503,"impact_timeout")
+            self.assertNotIn("sensitive synthetic",r.text)
 
 
 if __name__ == "__main__":

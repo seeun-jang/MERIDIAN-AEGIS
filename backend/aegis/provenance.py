@@ -7,6 +7,7 @@ import re
 from .errors import ImpactLimitExceeded
 
 MAX_IMPACT_EVENTS = 1000
+MAX_RISK_SEEDS = 16
 
 
 class EventKind(StrEnum):
@@ -20,6 +21,16 @@ class EventKind(StrEnum):
 def _validate_id(value: str) -> None:
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value):
         raise ValueError("event IDs must be 1-128 characters using letters, digits, '.', '_', ':', or '-' and start with a letter or digit")
+
+
+def validate_risk_seed_ids(seed_ids: tuple[str, ...]) -> None:
+    """Bound distinct scenario origins before traversing the graph."""
+    if not isinstance(seed_ids, tuple) or not 1 <= len(seed_ids) <= MAX_RISK_SEEDS:
+        raise ValueError("invalid risk seed count")
+    for seed in seed_ids:
+        _validate_id(seed)
+    if len(set(seed_ids)) != len(seed_ids):
+        raise ValueError("duplicate risk seed ID")
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,3 +124,30 @@ class ProvenanceGraph:
                     pending.append(child)
         seen.remove(event_id)
         return tuple(sorted(seen))
+
+
+    def risk_reachability(self, seed_ids: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+        """Return sorted (origin, affected event) pairs, including origins.
+
+        A scenario is bounded globally, not independently per origin.
+        As with the other in-memory operations, callers must serialize writes.
+        """
+        validate_risk_seed_ids(seed_ids)
+        for seed in seed_ids:
+            self.get(seed)
+        affected: set[str] = set(seed_ids)
+        pairs: list[tuple[str, str]] = []
+        for seed in sorted(seed_ids):
+            reached = {seed}
+            pending = [seed]
+            while pending:
+                current = pending.pop()
+                for child in self._children[current]:
+                    if child not in reached:
+                        reached.add(child)
+                        affected.add(child)
+                        if len(affected) > MAX_IMPACT_EVENTS:
+                            raise ImpactLimitExceeded("risk scenario limit exceeded")
+                        pending.append(child)
+            pairs.extend((seed, event) for event in sorted(reached))
+        return tuple(pairs)
