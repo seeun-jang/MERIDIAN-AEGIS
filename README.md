@@ -4,6 +4,20 @@
 
 MERIDIAN-AEGIS is an early-stage public research and engineering project for understanding, evaluating, and controlling the security risks of AI agents. It focuses on what information an agent uses, where that information came from, how it influences subsequent actions, and which security policies govern those actions.
 
+## Human-Led AI Orchestration
+
+MERIDIAN-AEGIS is developed within **MERIDIAN Studio**, a custom-built virtual AI workspace that orchestrates seven specialized GPT roles under human direction.
+
+The project integrates role-based collaboration, structured task management, automated testing, security reviews, and human approval into a continuous software engineering workflow. It explores human-led AI orchestration across development responsibilities, explicit approval boundaries, and verifiable engineering outcomes. The roles are coordinated GPT perspectives, not independently operating autonomous employees.
+
+### Development workflow
+
+<p align="center">
+  <img src="docs/architecture/orchestration-workflow.png" alt="Human-led AI orchestration: project goals and plan approval, seven GPT roles in MERIDIAN Studio, task allocation and development, security review and testing, exact-change approval, working branch and pull request review, and development reports feeding the next cycle." width="700">
+</p>
+
+This development model is a separate differentiator from the product's security intelligence capabilities; it is not a claim of proven superiority or fully autonomous software engineering.
+
 **Status:** The in-memory provenance graph and Phase 2 PostgreSQL persistence passed the merged [Phase 2 main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51600479636) (17 unit and 16 database tests). Phase 3A private metadata-only ingestion and lineage queries passed [merged main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51750342686) (54 distinct tests). Phase 3B-1 bounded downstream impact passed [merged main CI](https://github.com/seeun-jang/MERIDIAN-AEGIS/actions/runs/51953170472) (66 distinct tests). Phase 3B-2 adds request-scoped, deterministic risk-label propagation over declared dependencies; see the [API contract](docs/architecture/provenance-api.md) and latest journal for validation status. Risk scoring, historical policy simulation and the dashboard remain planned.
 
 ## The problem

@@ -10,7 +10,7 @@ A dated engineering record for MERIDIAN-AEGIS. Entries document the actual imple
 | [2026-12-24](2026-12-24.md) | Phase 2 — PostgreSQL persistence implementation | PR #4 merged; 17 unit and 16 PostgreSQL tests passed |
 | [2026-12-25](2026-12-25.md) | Phase 3A — Private provenance API | PR #5 merged; 54 distinct tests passed in main CI |
 | [2026-12-26](2026-12-26.md) | Phase 3B-1 — Bounded downstream impact analysis | PR #7 merged; 66 distinct tests passed in main CI |
-| [2026-12-27](2026-12-27.md) | Phase 3B-2 — Multi-origin risk label propagation | Local verification; review pending |
+| [2026-12-27](2026-12-27.md) | Phase 3B-2 — Multi-origin risk label propagation; orchestration workflow documentation | PR #8 merged; 88 distinct tests passed in main CI; documentation under review |
 
 ## Entry format
 
